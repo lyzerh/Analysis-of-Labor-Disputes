@@ -100,11 +100,33 @@ function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+function tryNormalizeRecordDate(value?: string): string | null {
+  if (!value?.trim()) return null;
+  const match = value.trim().match(/^(\d{4})(?:-|\/|年)(\d{1,2})(?:-|\/|月)(\d{1,2})(?:日)?(?:[T\s].*)?$/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return null;
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 function filterLocalDateRange(records: AnalysisCaseRecord[], startDate?: string, endDate?: string): AnalysisCaseRecord[] {
   if (!startDate && !endDate) return records;
   const startYear = startDate ? Number(startDate.slice(0, 4)) : Number.NEGATIVE_INFINITY;
   const endYear = endDate ? Number(endDate.slice(0, 4)) : Number.POSITIVE_INFINITY;
-  return records.filter((record) => record.year !== null && record.year >= startYear && record.year <= endYear);
+  return records.filter((record) => {
+    const normalized = tryNormalizeRecordDate(record.date);
+    if (normalized && (record.year === null || Number(normalized.slice(0, 4)) === record.year)) {
+      if (startDate && normalized < startDate) return false;
+      if (endDate && normalized > endDate) return false;
+      return true;
+    }
+    return record.year !== null && record.year >= startYear && record.year <= endYear;
+  });
 }
 
 export function normalizeCandidateFilters(input: CandidateFilterInput): NormalizedCandidateFilters {

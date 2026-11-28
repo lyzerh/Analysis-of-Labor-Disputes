@@ -87,12 +87,17 @@ export class LaborInfoParserAdapter {
     const sections = this.segmentText(text);
 
     // 5. 提取诉求并识别支持状态
+    const effectiveDecisionText = sections.maintainedOriginalDecision
+      ? `${sections.maintainedOriginalDecision}\n${sections.decision || ''}`.trim()
+      : (sections.decision || '');
     const claims = this.extractClaimsWithSupport(text, {
       ...sections,
+      decision: effectiveDecisionText,
       requestSourceText: typeof meta.ssjl === 'string' && meta.ssjl.trim() ? meta.ssjl : undefined,
       requestSourceField: typeof meta.ssjl === 'string' && meta.ssjl.trim() ? 'ssjl' as const : undefined,
     }, parties);
-    const unresolvedReferences = this.extractUnresolvedReferences(sections.decision || '', claims);
+    const caseDispositionSource = judgmentDispositionText?.trim() || sections.decision || '';
+    const judgmentItems = this.extractCaseDispositionItems(caseDispositionSource, parties);
 
     // 6. 企业抗辩识别
     const employerDefenses = this.extractEmployerDefenses(text, sections);
@@ -105,13 +110,18 @@ export class LaborInfoParserAdapter {
     const keyLegalPoints = this.extractKeyLegalPoints(courtReasoning || text);
 
     // 9. 结果四分类判定 (禁止根据标题猜测，必须根据裁决主文与理由深度综合判定)
-    const outcomes = this.determineOutcomes(sections.decision || '', claims, parties, employerDefenses);
+    const outcomes = this.determineOutcomes(effectiveDecisionText, claims, parties, employerDefenses);
     const outcomeDiagnostics = this.buildOutcomeDiagnostics(
-      sections.decision || '',
+      effectiveDecisionText,
       claims,
       parties,
       outcomes,
       sections.reasoning || '',
+    );
+    const unresolvedReferences = this.extractUnresolvedReferences(
+      effectiveDecisionText,
+      claims,
+      outcomeDiagnostics,
     );
 
     // 10. 计算涉案裁决赔偿金额
@@ -225,6 +235,7 @@ export class LaborInfoParserAdapter {
       partyConfidence: parties.confidence,
       disputeType,
       claims,
+      judgmentItems,
       outcomeDiagnostics,
       unresolvedReferences,
       employerDefenses,
@@ -263,14 +274,14 @@ export class LaborInfoParserAdapter {
       '工劳网判决文书';
 
     // 法院 / 仲裁委
-    let court = meta.court || meta.court_name || meta.courtName || '';
+    let court = meta.court || meta.courtNm || meta.court_name || meta.courtName || '';
     if (!court) {
       const courtMatch = text.match(/([\u4e00-\u9fa5]{2,12}(?:高级|中级|基层)?人民法院|[\u4e00-\u9fa5]{2,12}劳动(?:人事)?争议仲裁委员会)/);
       court = courtMatch ? courtMatch[1] : '';
     }
 
     // 裁判日期
-    let date = meta.date || meta.judgement_date || meta.publish_date || '';
+    let date = meta.date || meta.pbDt || rawDoc.publishedAt || meta.judgement_date || meta.publish_date || '';
     if (!date) {
       const dateExtract = ParserUtils.extractDate(text);
       if (dateExtract.dateStr) {
@@ -297,7 +308,7 @@ export class LaborInfoParserAdapter {
     // 案号识别
     let caseNumber = meta.no || meta.case_number || meta.caseNumber || '';
     if (!caseNumber) {
-      const standardCaseNumber = text.match(/[（(〔\[]\s*(20\d\d)\s*[)）〕\]]\s*[\u4e00-\u9fa5]{1,8}\s*[\u4e00-\u9fa5]{1,4}\s*[初终再申异执字第]?\s*\d+\s*号/);
+      const standardCaseNumber = text.match(/[（(〔\[]\s*(20\d\d)\s*[)）〕\]]\s*[\u4e00-\u9fa5]{1,8}\d{0,4}[\u4e00-\u9fa5]{1,5}[初终再申异执字第]?\s*\d+\s*号/);
       if (standardCaseNumber) {
         caseNumber = standardCaseNumber[0].replace(/\s+/g, '');
       } else {
@@ -656,6 +667,7 @@ export class LaborInfoParserAdapter {
     facts?: string;
     reasoning?: string;
     decision?: string;
+    maintainedOriginalDecision?: string;
   } {
     const sections: {
       applicantArgs?: string;
@@ -663,6 +675,7 @@ export class LaborInfoParserAdapter {
       facts?: string;
       reasoning?: string;
       decision?: string;
+      maintainedOriginalDecision?: string;
     } = {};
 
     // 诉称
@@ -691,8 +704,42 @@ export class LaborInfoParserAdapter {
     }
 
     // 裁判主文
-    const decisionMatch = text.match(/(?:综上[，,、\s]*(?:本院)?判决如下|本院判决如下|判决如下|判决|裁决如下|裁定如下)[：:\s]+([\s\S]*?)(?=(?:如不服|审\s*判\s*长|审\s*判\s*员|仲\s*裁\s*员|书\s*记\s*员|$))/);
-    if (decisionMatch) sections.decision = decisionMatch[1].trim();
+    // 裁判主文：二审判决常在正文中引述“一审判决如下：/原审判决：”，必须取最后一个显式裁判主文头，
+    // 防止将一审引述、上诉理由和“本院认为”说理一并吞入主文。
+    const explicitDecisionHeadings = [...text.matchAll(/(?:综上[，,、\s]*(?:本院)?判决如下|本院判决如下|判决如下|裁决如下|裁定如下)[：:\s]+/g)];
+    const fallbackDecisionHeadings = explicitDecisionHeadings.length > 0
+      ? explicitDecisionHeadings
+      : [...text.matchAll(/判决[：:]\s*/g)];
+    const lastDecisionHeading = fallbackDecisionHeadings.at(-1);
+    if (lastDecisionHeading && lastDecisionHeading.index !== undefined) {
+      const decisionStart = lastDecisionHeading.index + lastDecisionHeading[0].length;
+      const tail = text.slice(decisionStart);
+      const footerBoundary = tail.search(/(?:如不服|审\s*判\s*长|审\s*判\s*员|仲\s*裁\s*员|书\s*记\s*员)/);
+      sections.decision = (footerBoundary >= 0 ? tail.slice(0, footerBoundary) : tail).trim();
+
+      // 若二审终判为纯粹“维持原判/维持原裁决”（不含改判/撤销原判/变更），仅提取有界的一审/原审裁判主文段
+      // 供诉求结果继承，严禁跨越“判后/上诉人/本院认为”吞入说理正文。
+      if (
+        /(?:维持原判|维持原裁决)/.test(sections.decision)
+        && !/(?:撤销(?:一审|原审)?(?:民事)?判决|变更|改判)/.test(sections.decision)
+      ) {
+        const preFinalText = text.slice(0, lastDecisionHeading.index).replace(/(?:二审|终审)(?:法院)?\s*$/, '');
+        const origHeadings = [...preFinalText.matchAll(/(?:原审(?:法院)?|一审(?:法院)?)(?:于\d{4}年\d{1,2}月\d{1,2}日)?(?:审理后|遂|依法|据此)?(?:作出)?(?:民事)?判决(?:如下)?[：:]\s*/g)];
+        const lastOrigHeading = origHeadings.at(-1);
+        if (lastOrigHeading && lastOrigHeading.index !== undefined) {
+          const origStart = lastOrigHeading.index + lastOrigHeading[0].length;
+          const origTail = preFinalText.slice(origStart);
+          const origBoundary = origTail.search(
+            /(?:[\n\r]+\s*(?:判后|一审宣判后|宣判后|上诉人|被上诉人|本院经审理|本院认为|本院查明|二审|经审查|诉讼中|综上所述)|(?:[。；]\s*(?:判后|一审宣判后|宣判后|上诉人|被上诉人|本院认为|本院查明|本院经审理|二审(?:法院)?|综上所述|[^。；\n]{0,20}不服(?:一审|原审)?判决)))/,
+          );
+          const boundedOrig = (origBoundary >= 0 ? origTail.slice(0, origBoundary) : origTail).trim().slice(0, 1200);
+          if (boundedOrig) {
+            sections.maintainedOriginalDecision = boundedOrig;
+          }
+        }
+      }
+    }
+
 
     return sections;
   }
@@ -704,6 +751,7 @@ export class LaborInfoParserAdapter {
     text: string,
     sections: {
       decision?: string;
+      maintainedOriginalDecision?: string;
       reasoning?: string;
       applicantArgs?: string;
       respondentArgs?: string;
@@ -719,9 +767,9 @@ export class LaborInfoParserAdapter {
     const claimPatterns: ClaimPatternDefinition[] = [
       {
         name: '违法解除劳动合同赔偿金',
-        keywords: ['违法解除劳动合同赔偿金', '违法辞退赔偿金', '违法解除赔偿金', '解除劳动合同赔偿金'],
+        keywords: ['违法解除劳动合同赔偿金', '违法解除劳动关系赔偿金', '违法解除劳动关系经济赔偿金', '违法解除劳动合同经济赔偿金', '违法辞退赔偿金', '违法解除赔偿金', '解除劳动合同赔偿金', '解除劳动关系赔偿金', '经济赔偿金'],
         decisionKeywords: {
-          support: ['支付违法解除劳动合同赔偿金', '支付赔偿金', '支付解除劳动合同赔偿金', '赔偿金'],
+          support: ['支付违法解除劳动合同赔偿金', '支付违法解除劳动关系赔偿金', '支付经济赔偿金', '支付赔偿金', '支付解除劳动合同赔偿金', '支付解除劳动关系赔偿金', '赔偿金'],
           reject: ['驳回关于违法解除', '不予支持违法解除', '驳回赔偿金', '无需支付赔偿金', '驳回原告其他'],
         },
       },
@@ -881,7 +929,7 @@ export class LaborInfoParserAdapter {
       },
       {
         name: '劳动关系解除确认',
-        keywords: ['确认解除劳动合同', '确认劳动关系解除', '确认双方劳动关系已经解除', '确认双方劳动合同关系已经解除', '确认双方劳动关系于', '确认双方劳动合同关系于', '劳动合同关系已经解除', '解除劳动关系'],
+        keywords: ['确认解除劳动合同', '确认劳动关系解除', '确认双方劳动关系已经解除', '确认双方劳动合同关系已经解除', '确认双方劳动关系于', '确认双方劳动合同关系于', '劳动合同关系已经解除', '确认劳动合同关系已经解除', '确认劳动关系已经解除'],
         decisionKeywords: {
           support: ['确认双方劳动关系已经解除', '确认双方劳动合同关系已经解除', '确认劳动关系于', '确认劳动合同关系于'],
           reject: ['驳回确认', '不予确认'],
@@ -937,11 +985,29 @@ export class LaborInfoParserAdapter {
         claimantMetadata.claimantPartyId = this.findPartyId(parties, 'employee', ['plaintiff', 'appellee', 'defendant']);
       }
       const localActions = judgmentActions.filter((item) => item.targetClaimType === claimType);
-      const genericApplicantActions = judgmentActions.filter((item) =>
-        !item.targetClaimType
-        && (item.targetPartyRole === 'plaintiff' || item.targetPartyRole === 'appellant')
-        && !/上诉|维持原判|维持原裁决|原审/.test(item.sourceText)
-      );
+      // 高频背景词诉求（工资/加班工资/经济补偿金/违法解除赔偿金）常在薪资构成、答辩扣除基数、
+      // 法律条文或前序仲裁史中被提及；若既未在任何诉请句中出现、裁判主文也未提及对应项，
+      // 说明仅系事实背景而非本案独立诉求。
+      if (
+        (claimType === 'unpaid_remuneration'
+          || claimType === 'overtime_pay'
+          || claimType === 'economic_compensation'
+          || claimType === 'unlawful_termination_compensation')
+        && !sourceText
+        && localActions.length === 0
+      ) {
+        continue;
+      }
+      const canUseGenericApplicantActions = claimantMetadata.claimantRole === parties.applicantRole
+        || claimantMetadata.claimantRole === 'unknown'
+        || parties.applicantRole === 'unknown';
+      const genericApplicantActions = canUseGenericApplicantActions
+        ? judgmentActions.filter((item) =>
+          !item.targetClaimType
+          && (item.targetPartyRole === 'plaintiff' || item.targetPartyRole === 'appellant')
+          && !/上诉|维持原判|维持原裁决|原审/.test(item.sourceText)
+        )
+        : [];
       const applicableActions = localActions.length > 0 ? localActions : genericApplicantActions;
       const hasSupport = applicableActions.some((item) => item.action === 'support' || item.action === 'pay');
       const hasReject = applicableActions.some((item) => item.action === 'reject');
@@ -990,7 +1056,26 @@ export class LaborInfoParserAdapter {
         claimantMetadata.claimantPartyId = this.findPartyId(parties, 'employee', ['plaintiff', 'appellee', 'defendant']);
       }
 
-      if (!hasSupport && hasReject) {
+      const isEmployeeActionTarget = (item: JudgmentActionItem): boolean => {
+        if (item.targetPartyRole === 'unknown') return false;
+        const mapped = parties.parties?.find((party) => party.proceduralRoles.includes(item.targetPartyRole))?.laborRole;
+        if (mapped) return mapped === 'employee';
+        return parties.applicantRole === 'employer' && ['defendant', 'appellee', 'respondent'].includes(item.targetPartyRole);
+      };
+      const isPureEmployerNegClaim = claimantMetadata.claimantRole === 'employer'
+        && this.isPureEmployerNegativeRequest(sourceText);
+
+      if (isPureEmployerNegClaim && localActions.length > 0) {
+        const employeePaid = localActions.some((item) => item.action === 'pay' && isEmployeeActionTarget(item));
+        const employeeDenied = localActions.some((item) => item.action === 'reject' && isEmployeeActionTarget(item));
+        if (employeePaid && employeeDenied) {
+          status = 'partially_supported';
+        } else if (employeePaid) {
+          status = 'not_supported';
+        } else if (employeeDenied) {
+          status = 'supported';
+        }
+      } else if (!hasSupport && hasReject) {
         status = 'not_supported';
       } else if (hasSupport && hasReject) {
         status = 'partially_supported';
@@ -1056,6 +1141,11 @@ export class LaborInfoParserAdapter {
       }
     }
 
+    const hasAppealParty = (parties.parties || []).some((party) => party.proceduralRoles.includes('appellant'));
+    const preDispositionText = this.textBeforeDisposition(text, decisionText);
+    const isActualAppealProceeding = hasAppealParty
+      || (/(?:^|[\n\r。；;，,\s：:])上诉人|上诉请求|撤销原判/.test(preDispositionText) && !/民初|一审民事判决书/.test(preDispositionText));
+
     if (claims.length === 0) {
       const applicantActions = judgmentActions.filter((item) =>
         !item.targetClaimType
@@ -1067,11 +1157,11 @@ export class LaborInfoParserAdapter {
       claims.push({
         id: 'claim_1',
         claimName: '劳动争议综合请求 (报酬/补偿)',
-        claimType: /上诉人|上诉请求|撤销原判/.test(text) ? 'procedural_appeal' : 'general_labor_claim',
+        claimType: isActualAppealProceeding ? 'procedural_appeal' : 'general_labor_claim',
         claimant: parties.applicantRole,
         claimantRole: parties.applicantRole,
         claimantPartyId: this.findPartyId(parties, parties.applicantRole, ['plaintiff', 'applicant', 'appellant']),
-        proceduralBasis: /上诉人|上诉请求|撤销原判/.test(text) ? 'appeal_request' : 'unknown',
+        proceduralBasis: isActualAppealProceeding ? 'appeal_request' : 'unknown',
         supportStatus: hasApplicantSupport && hasApplicantReject
           ? 'partially_supported'
           : hasApplicantSupport
@@ -1085,8 +1175,9 @@ export class LaborInfoParserAdapter {
       });
     }
 
-    // 上诉请求是独立的程序性请求；不得把“驳回上诉”当作劳动者实体请求的驳回。
-    if (/上诉人|上诉请求/.test(text) && !claims.some((claim) => claim.proceduralBasis === 'appeal_request')) {
+    // 上诉请求是独立的程序性请求；不得把“驳回上诉”当作劳动者实体请求的驳回，
+    // 也不得因一审判决末尾“被上诉人如不同意适用独任制”等程序告知而误造上诉请求。
+    if (isActualAppealProceeding && !claims.some((claim) => claim.proceduralBasis === 'appeal_request')) {
       const appealAction = judgmentActions.find((item) => item.targetPartyRole === 'appellant' && item.action === 'reject');
       const proceduralSource = this.findProceduralRequestSource(text);
       claims.push({
@@ -1165,6 +1256,152 @@ export class LaborInfoParserAdapter {
   }
 
   /**
+   * 从判决主文（优先结构化 cpjg，回退正文切分 decision）拆分全量、中立编号（disp_1..k）
+   * 的裁判主文条目，保留兜底驳回、维持原判等未绑定到特定诉求的主文条款供下游语义解析选择。
+   * 拆分边界绝不使用千分位英文逗号，防止破坏 50,000 元等金额表达。
+   */
+  public static extractCaseDispositionItems(
+    dispositionText: string,
+    parties?: PartyRecognitionResult,
+  ): JudgmentActionItem[] {
+    if (!dispositionText || !dispositionText.trim()) return [];
+
+    const cleaned = dispositionText
+      .trim()
+      .replace(/^(?:综上[，,、\s]*(?:本院)?判决如下|本院判决如下|判决如下|裁决如下|裁定如下)[：:\s]*/, '');
+    if (!cleaned) return [];
+
+    const boilerplatePattern = /^(?:如(?:当事人)?未按本判决|如果(?:当事人)?未按本判决|如不服本判决|如不服本裁决|本判决为终审判决|本裁定为终审裁定|加倍支付迟延履行期间的债务利息|依照《中华人民共和国民事诉讼法》第四十一条|提起上诉的一方当事人如不同意|被上诉人如不同意适用独任制|判决生效后[（(]当事人提起上诉|逾期未履行的[，,]其不得有高消费|本项内容在判决生效后即视为执行通知|(?:审判长|审判员|代理审判员|人民陪审员|法官助理|书记员)[\u4e00-\u9fa5]{1,6}$|[二〇一二三四五六七八九十零]{4}年[一二三四五六七八九十]{1,3}月[一二三四五六七八九十]{1,3}日$|(?:本案|一审|二审|两宗案件)?[^。；\n]{0,16}(?:案件受理费|二审受理费|一审受理费|受理费|诉讼费|保全费|公告费))/;
+    const footerStopPattern = /^(?:如不服本判决|如不服本裁决|本判决为终审判决|本裁定为终审裁定|依照《中华人民共和国民事诉讼法》第四十一条|判决生效后[（(]当事人提起上诉)/;
+
+    const splitClauses = cleaned
+      .split(/[\r\n。；;]+/)
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0);
+
+    const rawClauses: string[] = [];
+    for (const part of splitClauses) {
+      if (footerStopPattern.test(part)) break;
+      if (boilerplatePattern.test(part) || /加倍支付迟延履行期间的债务利息/.test(part)) continue;
+      rawClauses.push(part);
+    }
+
+    const seen = new Set<string>();
+    const uniqueClauses: string[] = [];
+    for (const clause of rawClauses) {
+      if (seen.has(clause)) continue;
+      seen.add(clause);
+      uniqueClauses.push(clause);
+    }
+
+    return uniqueClauses.map((sourceText, index): JudgmentActionItem => {
+      const classified = this.classifyDispositionClause(sourceText, [], parties);
+      return {
+        ...classified,
+        id: `disp_${index + 1}`,
+      };
+    });
+  }
+
+  private static classifyDispositionClause(
+    sourceText: string,
+    claimPatterns: ClaimPatternDefinition[],
+    parties?: PartyRecognitionResult,
+  ): JudgmentActionItem {
+    let action: JudgmentAction = 'unclear';
+    if (/驳回|不予支持|(?:无需|无须|不应|免予|不用)(?:向[^。；，,]{0,24})?(?:支付|补发|补缴|赔偿|补偿)|确认[^。；，,]*(?:不存在|无)(?:事实)?(?:劳动关系|劳动合同关系)|不承担|不予处理|不属于(?:人民法院|民事诉讼|劳动争议)/.test(sourceText)) {
+      action = 'reject';
+    } else if (/予以支持|支持|确认[^。；，,]*(?:(?:劳动关系|劳动合同关系)?(?:已经|已)?解除|(?:存在|具有)(?:事实)?(?:劳动关系|劳动合同关系))/.test(sourceText)) {
+      action = 'support';
+    } else if (/支付|补缴|补发/.test(sourceText)) {
+      action = 'pay';
+    } else if (/维持(?:原判|原裁决)/.test(sourceText)) {
+      action = 'maintain';
+    } else if (/撤销/.test(sourceText)) {
+      action = 'revoke';
+    }
+
+    let targetPartyRole: JudgmentActionItem['targetPartyRole'] = 'unknown';
+    if (/驳回(?:公司|用人单位|企业)[^。；，,]*(?:诉讼请求|请求)/.test(sourceText)) {
+      targetPartyRole = parties?.parties?.find((party) => party.laborRole === 'employer'
+        && party.proceduralRoles.some((role) => ['plaintiff', 'appellant', 'applicant'].includes(role)))?.proceduralRoles.includes('appellant')
+        ? 'appellant'
+        : 'plaintiff';
+    } else if (/驳回上诉/.test(sourceText)) {
+      targetPartyRole = 'appellant';
+    } else if (/被告[^。；，,]*(?:反诉|请求)/.test(sourceText)) {
+      targetPartyRole = 'defendant';
+    } else if (/被上诉人/.test(sourceText)) {
+      targetPartyRole = 'appellee';
+    } else if (/上诉人|上诉请求/.test(sourceText)) {
+      targetPartyRole = 'appellant';
+    } else if (/原告|申请人/.test(sourceText)) {
+      targetPartyRole = 'plaintiff';
+    }
+
+    if (/支付|补发|补缴/.test(sourceText)) {
+      const paymentIndex = sourceText.search(/支付|补发|补缴/);
+      const towardIndex = paymentIndex >= 0 ? sourceText.lastIndexOf('向', paymentIndex) : -1;
+      const betweenSlice = towardIndex >= 0 && paymentIndex > towardIndex
+        ? sourceText.slice(towardIndex + 1, paymentIndex)
+        : '';
+      const afterSlice = paymentIndex >= 0 ? sourceText.slice(paymentIndex) : sourceText;
+      const payeeSlices = betweenSlice ? [betweenSlice, afterSlice] : [afterSlice];
+
+      const findPayeeParty = (slice: string): CaseParty | undefined => (parties?.parties || [])
+        .filter((party) => party.name && (party.laborRole === 'employee' || party.laborRole === 'employer'))
+        .map((party) => ({ party, index: slice.indexOf(party.name) }))
+        .filter((candidate) => candidate.index >= 0)
+        .sort((left, right) => left.index - right.index || right.party.name.length - left.party.name.length)[0]?.party;
+
+      let beneficiary: CaseParty | undefined;
+      for (const slice of payeeSlices) {
+        beneficiary = findPayeeParty(slice);
+        if (beneficiary) break;
+      }
+
+      if (beneficiary) {
+        targetPartyRole = beneficiary.proceduralRoles.includes('appellee')
+          ? 'appellee'
+          : beneficiary.proceduralRoles.includes('plaintiff')
+            ? 'plaintiff'
+            : beneficiary.proceduralRoles.includes('defendant')
+              ? 'defendant'
+              : beneficiary.proceduralRoles.includes('appellant')
+                ? 'appellant'
+                : 'unknown';
+      } else {
+        const payeeText = payeeSlices.join(' ');
+        if (/被上诉人/.test(payeeText)) targetPartyRole = 'appellee';
+        else if (/上诉人/.test(payeeText)) targetPartyRole = 'appellant';
+        else if (/原告|申请人/.test(payeeText)) targetPartyRole = 'plaintiff';
+        else if (/被告|被申请人/.test(payeeText)) targetPartyRole = 'defendant';
+      }
+    }
+
+    // 只有主文片段明确出现请求别名时才绑定 claim；“驳回原告”等通用措辞保持无具体 claim。
+    const matchedPattern = claimPatterns.find((pat) =>
+      this.matchesClaimPattern(sourceText, pat)
+      || (pat.name === '劳动关系解除确认' && /确认[^。；，,]*(?:劳动关系|劳动合同关系)(?:于[^。；，,]*)?(?:已经|已)?解除/.test(sourceText))
+    );
+
+    const requestedAmount = AmountResolver.extractRequestedAmount(sourceText);
+    const awardedAmount = action === 'reject'
+      ? 0
+      : AmountResolver.extractAwardedAmount(sourceText)
+        ?? (action === 'pay' ? AmountResolver.extractFirstAmount(sourceText) : undefined);
+
+    return {
+      action,
+      targetPartyRole,
+      targetClaimType: matchedPattern ? this.normalizeClaimType(matchedPattern.name) : undefined,
+      requestedAmount,
+      awardedAmount,
+      sourceText,
+    };
+  }
+
+  /**
    * 将裁判主文拆成最小动作片段。这里只识别明确写出的动作、程序对象和请求类型，
    * 不处理跨段指代、复杂反诉关系或二审继承。
    */
@@ -1175,89 +1412,21 @@ export class LaborInfoParserAdapter {
   ): JudgmentActionItem[] {
     if (!decisionText.trim()) return [];
 
-    const actions = decisionText
-      .split(/[。；;，,\n\r]+/)
+    const boilerplatePattern = /^(?:如(?:当事人)?未按本判决|如果(?:当事人)?未按本判决|如不服本判决|如不服本裁决|本判决为终审判决|本裁定为终审裁定|加倍支付迟延履行期间的债务利息|依照《中华人民共和国民事诉讼法》第四十一条|提起上诉的一方当事人如不同意|被上诉人如不同意适用独任制|判决生效后[（(]当事人提起上诉|逾期未履行的[，,]其不得有高消费|本项内容在判决生效后即视为执行通知|(?:本案|一审|二审|两宗案件)?[^。；\n]{0,16}(?:案件受理费|二审受理费|一审受理费|受理费|诉讼费|保全费|公告费))/;
+    const footerStopPattern = /^(?:如不服本判决|如不服本裁决|本判决为终审判决|本裁定为终审裁定|依照《中华人民共和国民事诉讼法》第四十一条|判决生效后[（(]当事人提起上诉)/;
+
+    const dispositiveSentences: string[] = [];
+    for (const sentence of decisionText.split(/[\r\n。；;]+/).map((part) => part.trim()).filter(Boolean)) {
+      if (footerStopPattern.test(sentence)) break;
+      if (boilerplatePattern.test(sentence) || /加倍支付迟延履行期间的债务利息/.test(sentence)) continue;
+      dispositiveSentences.push(sentence);
+    }
+
+    const actions = dispositiveSentences
+      .flatMap((sentence) => sentence.split(/(?:[，]|(?<!\d),(?!\d))+/))
       .map((part) => part.trim())
-      .filter(Boolean)
-      .map((sourceText): JudgmentActionItem => {
-        let action: JudgmentAction = 'unclear';
-        if (/驳回|不予支持|无需支付|不予处理|不属于(?:人民法院|民事诉讼|劳动争议)/.test(sourceText)) {
-          action = 'reject';
-        } else if (/予以支持|支持|确认[^。；，,]*(?:劳动关系|劳动合同关系)?(?:已经|已)?解除/.test(sourceText)) {
-          action = 'support';
-        } else if (/支付|补缴|补发/.test(sourceText)) {
-          action = 'pay';
-        } else if (/维持(?:原判|原裁决)/.test(sourceText)) {
-          action = 'maintain';
-        } else if (/撤销/.test(sourceText)) {
-          action = 'revoke';
-        }
-
-        let targetPartyRole: JudgmentActionItem['targetPartyRole'] = 'unknown';
-        if (/驳回(?:公司|用人单位|企业)[^。；，,]*(?:诉讼请求|请求)/.test(sourceText)) {
-          targetPartyRole = parties?.parties?.find((party) => party.laborRole === 'employer'
-            && party.proceduralRoles.some((role) => ['plaintiff', 'appellant', 'applicant'].includes(role)))?.proceduralRoles.includes('appellant')
-            ? 'appellant'
-            : 'plaintiff';
-        } else if (/驳回上诉/.test(sourceText)) {
-          targetPartyRole = 'appellant';
-        } else if (/被告[^。；，,]*(?:反诉|请求)/.test(sourceText)) {
-          targetPartyRole = 'defendant';
-        } else if (/被上诉人/.test(sourceText)) {
-          targetPartyRole = 'appellee';
-        } else if (/上诉人|上诉请求/.test(sourceText)) {
-          targetPartyRole = 'appellant';
-        } else if (/原告|申请人/.test(sourceText)) {
-          targetPartyRole = 'plaintiff';
-        }
-
-        if (parties && /支付|补发|补缴/.test(sourceText)) {
-          const paymentIndex = sourceText.search(/支付|补发|补缴/);
-          const beneficiaryCandidates = (parties.parties || [])
-            .filter((party) => party.laborRole === 'employee' || party.laborRole === 'employer')
-            .map((party) => {
-              const beforeIndex = paymentIndex >= 0 ? sourceText.lastIndexOf(party.name, paymentIndex) : -1;
-              const afterIndex = paymentIndex >= 0 ? sourceText.indexOf(party.name, paymentIndex) : sourceText.indexOf(party.name);
-              const index = beforeIndex >= 0 ? beforeIndex : afterIndex;
-              return { party, distance: index >= 0 && paymentIndex >= 0 ? Math.abs(paymentIndex - index) : Number.MAX_SAFE_INTEGER };
-            })
-            .filter((candidate) => candidate.distance !== Number.MAX_SAFE_INTEGER)
-            .sort((left, right) => left.distance - right.distance);
-          const beneficiary = beneficiaryCandidates[0]?.party;
-          if (beneficiary) {
-            targetPartyRole = beneficiary.proceduralRoles.includes('appellee')
-              ? 'appellee'
-              : beneficiary.proceduralRoles.includes('plaintiff')
-                ? 'plaintiff'
-                : beneficiary.proceduralRoles.includes('defendant')
-                  ? 'defendant'
-                  : beneficiary.proceduralRoles.includes('appellant')
-                    ? 'appellant'
-                    : 'unknown';
-          }
-        }
-
-        // 只有主文片段明确出现请求别名时才绑定 claim；“驳回原告”等通用措辞保持无具体 claim。
-        const matchedPattern = claimPatterns.find((pat) =>
-          this.matchesClaimPattern(sourceText, pat)
-          || (pat.name === '劳动关系解除确认' && /确认[^。；，,]*(?:劳动关系|劳动合同关系)(?:于[^。；，,]*)?(?:已经|已)?解除/.test(sourceText))
-        );
-
-        const requestedAmount = AmountResolver.extractRequestedAmount(sourceText);
-        const awardedAmount = action === 'reject'
-          ? 0
-          : AmountResolver.extractAwardedAmount(sourceText)
-            ?? (action === 'pay' ? AmountResolver.extractFirstAmount(sourceText) : undefined);
-
-        return {
-          action,
-          targetPartyRole,
-          targetClaimType: matchedPattern ? this.normalizeClaimType(matchedPattern.name) : undefined,
-          requestedAmount,
-          awardedAmount,
-          sourceText,
-        };
-      })
+      .filter((part) => Boolean(part) && !/加倍支付迟延履行期间的债务利息/.test(part))
+      .map((sourceText): JudgmentActionItem => this.classifyDispositionClause(sourceText, claimPatterns, parties))
       .filter((item) => item.action !== 'unclear' || !!item.targetClaimType);
 
     for (let index = 1; index < actions.length; index++) {
@@ -1486,8 +1655,8 @@ export class LaborInfoParserAdapter {
    * manufacture a claim. */
   private static textBeforeDisposition(text: string, decisionText: string): string {
     const decisionIndex = decisionText ? text.lastIndexOf(decisionText) : -1;
-    const headingMatch = text.match(/(?:裁判主文|裁判结果|判决如下|裁决如下|裁定如下)[：:\s]*/);
-    const headingIndex = headingMatch?.index ?? -1;
+    const headingMatches = [...text.matchAll(/(?:裁判主文|裁判结果|判决如下|裁决如下|裁定如下)[：:\s]*/g)];
+    const headingIndex = headingMatches.at(-1)?.index ?? -1;
     const boundary = [decisionIndex, headingIndex].filter((index) => index >= 0);
     if (boundary.length === 0) return text;
     return text.slice(0, Math.min(...boundary));
@@ -1520,6 +1689,14 @@ export class LaborInfoParserAdapter {
       const prefix = normalized.slice(0, aliasIndex);
       return /(?:诉讼请求|上诉请求|仲裁请求|反诉请求|请求|主张|要求)[^。；;\n]{0,40}$/.test(prefix);
     });
+  }
+
+  private static isPureEmployerNegativeRequest(sourceText: string): boolean {
+    if (!sourceText) return false;
+    const hasNegativePaymentRequest = /(?:判令|判决|确认|请求|要求)[^。；;\n]{0,24}(?:无需|无须|不予|免予|不用|不承担)(?:向[^。；;\n]{0,20})?(?:支付|补发|补缴|赔偿|补偿)/.test(sourceText);
+    if (!hasNegativePaymentRequest) return false;
+    const hasEmployeePositiveRequest = /(?:被告|被上诉人|被申请人|反诉原告)[^。；;\n]{0,20}(?:请求|要求|主张|反诉)[^。；;\n]{0,16}(?:支付|补发|赔偿|补偿)/.test(sourceText);
+    return !hasEmployeePositiveRequest;
   }
 
   private static resolveClaimantMetadata(
@@ -1563,7 +1740,16 @@ export class LaborInfoParserAdapter {
       targetRoles = ['applicant'];
     }
 
-    if (!isCounterclaim && !isAppealRequest && mentionsEmployee !== mentionsEmployer) {
+    if (this.isPureEmployerNegativeRequest(sourceText)) {
+      // “判令XX公司无需向劳动者支付……”是用人单位的消极确认请求；句中出现劳动者姓名仅作给付对象，
+      // 不可因文书使用公司简称未命中全称而将请求主体反转为劳动者。
+      claimantRole = 'employer';
+      targetRoles = isAppealRequest
+        ? ['appellant']
+        : isCounterclaim
+          ? ['counterclaimant', 'defendant', 'respondent']
+          : ['plaintiff', 'appellant', 'applicant'];
+    } else if (!isCounterclaim && !isAppealRequest && mentionsEmployee !== mentionsEmployer) {
       // A structured original-request fragment can name the employee even
       // when the document-level applicant is the employer.  Keep the request
       // perspective independent from that case-level default.
@@ -1603,17 +1789,32 @@ export class LaborInfoParserAdapter {
   private static extractUnresolvedReferences(
     decisionText: string,
     claims: LaborInfoClaimItem[],
+    outcomeDiagnostics: OutcomeResolutionDiagnostic[] = [],
   ): ClaimReferenceCandidate[] {
-    const claimScopedReferences = claims
-      .filter((claim) => claim.supportStatus === 'unclear' && (claim.judgmentItems?.length ?? 0) === 0)
-      .filter((claim): claim is LaborInfoClaimItem & { id: string } => typeof claim.id === 'string' && claim.id.trim().length > 0)
-      .map((claim) => ({
+    const diagnosticClaimIds = new Set(
+      decisionText.trim()
+        ? outcomeDiagnostics
+          .filter((diagnostic) => diagnostic.needsReview && diagnostic.target === 'claim' && diagnostic.claimId)
+          .map((diagnostic) => diagnostic.claimId as string)
+        : [],
+    );
+
+    const seenClaimIds = new Set<string>();
+    const claimScopedReferences: ClaimReferenceCandidate[] = [];
+    for (const claim of claims) {
+      if (typeof claim.id !== 'string' || !claim.id.trim() || seenClaimIds.has(claim.id)) continue;
+      const isUnclearClaim = claim.supportStatus === 'unclear';
+      const hasReviewDiagnostic = diagnosticClaimIds.has(claim.id);
+      if (!isUnclearClaim && !hasReviewDiagnostic) continue;
+      seenClaimIds.add(claim.id);
+      claimScopedReferences.push({
         sourceText: claim.sourceText || claim.claimName,
         referencedClaimIds: [claim.id],
         confidence: 0,
         resolutionMethod: 'unresolved' as const,
         needsSemanticResolution: true,
-      }));
+      });
+    }
 
     if (claimScopedReferences.length > 0) return claimScopedReferences;
 
@@ -1844,8 +2045,8 @@ export class LaborInfoParserAdapter {
   ): EvidenceProvider {
     const actionMatch = [...evidenceText.matchAll(/提交|提供|出示|举证|调取|收集|提取|取得/g)]
       .find((match) => {
-        const prefix = evidenceText.slice(Math.max(0, (match.index || 0) - 2), match.index);
-        return !/(?:未|没|没有|未能)$/.test(prefix);
+        const prefix = evidenceText.slice(Math.max(0, (match.index || 0) - 8), match.index);
+        return !/(?:未|没|没有|未能|并未|未曾)[^，,。；;\n]{0,6}$/.test(prefix);
       });
     if (!actionMatch || actionMatch.index === undefined) return 'unknown';
 
@@ -1855,7 +2056,12 @@ export class LaborInfoParserAdapter {
       || /^(?:[^，,:：]{0,12})?(?:银行|社保(?:机构|部门)|税务(?:机关|部门)|鉴定机构)(?:向[^，,:：]{0,12})?$/.test(trimmedActorText)) {
       return 'third_party';
     }
-    if (/(?:本院|法院)(?:依法)?$/.test(trimmedActorText)) return 'court';
+    if (
+      /(?:^|[，,。；;\s])(?:由)?(?:本院|法院)(?:依法)?$/.test(trimmedActorText)
+      && !/(?:向|交由|提交给|递交给)(?:[^，,。；;\n]{0,6})?(?:本院|法院)(?:依法)?$/.test(trimmedActorText)
+    ) {
+      return 'court';
+    }
 
     const parties = recognition?.parties || [];
     const namedParty = [...parties]

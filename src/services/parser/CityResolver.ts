@@ -25,15 +25,33 @@ export class CityResolver {
     const courtName = params.court || params.courtNm || '';
     if (courtName) {
       const match = this.parseFromCourtName(courtName);
-      if (match.city || match.province) {
-        return { ...result, ...match, source: 'court', confidence: 0.9 };
+      if (match.city) {
+        return {
+          ...result,
+          ...match,
+          province: match.province || params.province || null,
+          source: 'court',
+          confidence: 0.9,
+        };
+      }
+      if (match.province) {
+        result = { ...result, province: match.province, source: 'court', confidence: 0.4 };
       }
     }
 
     if (params.caseNumber) {
       const match = this.parseFromCaseNumber(params.caseNumber);
-      if (match.city || match.province) {
-        return { ...result, ...match, source: 'caseNumber', confidence: 0.7 };
+      if (match.city) {
+        return {
+          ...result,
+          ...match,
+          province: match.province || result.province || params.province || null,
+          source: 'caseNumber',
+          confidence: 0.7,
+        };
+      }
+      if (match.province && !result.province) {
+        result = { ...result, province: match.province, source: 'caseNumber', confidence: 0.4 };
       }
     }
 
@@ -43,13 +61,22 @@ export class CityResolver {
       const courtMatch = headText.match(/([\u4e00-\u9fa5]{2,12}(?:高级|中级|基层)?人民法院|[\u4e00-\u9fa5]{2,12}劳动(?:人事)?争议仲裁委员会)/);
       if (courtMatch) {
          const match = this.parseFromCourtName(courtMatch[1]);
-         if (match.city || match.province) {
-           return { ...result, ...match, source: 'text', confidence: 0.5 };
+         if (match.city) {
+           return {
+             ...result,
+             ...match,
+             province: match.province || result.province || params.province || null,
+             source: 'text',
+             confidence: 0.5,
+           };
+         }
+         if (match.province && !result.province) {
+           result = { ...result, province: match.province, source: 'text', confidence: 0.3 };
          }
       }
     }
 
-    if (params.province) {
+    if (params.province && !result.province) {
         result.province = params.province;
     }
 
@@ -122,7 +149,7 @@ export class CityResolver {
   }
 
   private static parseFromCaseNumber(caseNumber: string): { province: string | null, city: string | null, district: string | null } {
-    const match = caseNumber.match(/[（(〔\[]\s*\d{4}\s*[)）〕\]]\s*([\u4e00-\u9fa5]{1,4})\s*\d+\s*[初终再申异执字第]/);
+    const match = caseNumber.match(/[（(〔\[]\s*\d{4}\s*[)）〕\]]\s*([\u4e00-\u9fa5]{1,2}\d{0,4})[\u4e00-\u9fa5]{0,4}\d+\s*号?/);
     if (match) {
         const courtCode = match[1];
         // Can map court code like "粤01" to Guangzhou, but it's complex without a mapping table.

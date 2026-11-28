@@ -43,7 +43,11 @@ export interface ResearchAnalysisRunAccess {
   getAnalysisRun(id: string): Promise<AnalysisRun | undefined>;
   listAnalysisRuns(): Promise<AnalysisRun[]>;
   markAnalysisRunRunning(id: string): Promise<AnalysisRun>;
-  markAnalysisRunCompleted(id: string, resultSummary: AnalysisResultSummary): Promise<AnalysisRun>;
+  markAnalysisRunCompleted(
+    id: string,
+    resultSummary: AnalysisResultSummary,
+    frozenRecordsSnapshot?: AnalysisCaseRecord[],
+  ): Promise<AnalysisRun>;
   markAnalysisRunFailed(id: string, error: { code?: string; message?: string }): Promise<AnalysisRun>;
 }
 
@@ -99,6 +103,8 @@ export interface ResearchAnalyticsResult<T> {
 export interface ResearchAnalysisExecution<T> {
   context: ResearchAnalysisContext;
   analysisRun: AnalysisRun;
+  /** Admitted and projected records used to compute `result`. */
+  eligibleRecords?: AnalysisCaseRecord[];
   result?: ResearchAnalyticsResult<T>;
 }
 
@@ -106,6 +112,7 @@ const defaultRecordLoader: ResearchRecordLoader = {
   loadByInputCaseIds: (inputCaseIds, analysisRun) => (
     LaborAnalysisPipeline.getAnalysisRecordsBySourceIds(inputCaseIds, {
       enableSemanticResolution: analysisRun.semantic.enabled,
+      semanticConfig: analysisRun.semantic,
     })
   ),
 };
@@ -232,9 +239,19 @@ export class ResearchAnalysisService {
     const admissionOptions: AnalyticsAdmissionFilterOptions = {
       reviewItems: readSemanticReviewItems(),
       totalInputCount: context.records.length,
+      allowAcceptedLlmSemantic: context.analysisRun.semantic.enabled,
+      semanticConfig: context.analysisRun.semantic,
     };
-    const analyticsAdmission = filterAnalyticsEligibleRecords(context.records, admissionOptions);
-    if (analyticsAdmission.eligibleRecords.length === 0) {
+
+    const hasFrozenSnapshot = currentRun.status === 'completed'
+      && Array.isArray(currentRun.frozenRecordsSnapshot)
+      && currentRun.frozenRecordsSnapshot.length > 0;
+
+    const eligibleRecords: AnalysisCaseRecord[] = hasFrozenSnapshot
+      ? JSON.parse(JSON.stringify(currentRun.frozenRecordsSnapshot)) as AnalysisCaseRecord[]
+      : filterAnalyticsEligibleRecords(context.records, admissionOptions).eligibleRecords;
+
+    if (eligibleRecords.length === 0) {
       if (currentRun.status === 'pending' || currentRun.status === 'running') {
         currentRun = await this.analysisRuns.markAnalysisRunFailed(currentRun.id, {
           code: 'ANALYTICS_ADMISSION_BLOCKED',
@@ -248,15 +265,15 @@ export class ResearchAnalysisService {
     }
 
     try {
-      const report = analyze(analyticsAdmission.eligibleRecords, admissionOptions, context.analysisRun);
+      const report = analyze(eligibleRecords, admissionOptions, context.analysisRun);
       if (currentRun.status === 'running') {
         currentRun = await this.analysisRuns.markAnalysisRunCompleted(
           currentRun.id,
-          resultSummary(context, analyticsAdmission.eligibleRecords),
+          resultSummary(context, eligibleRecords),
+          eligibleRecords,
         );
       }
       const metrics = context.quality.metrics;
-      const eligibleRecords = analyticsAdmission.eligibleRecords;
       const knownOutcomeCount = eligibleRecords.filter((record) => record.applicantOutcome !== 'unclear').length;
       const sampling = context.samplingRun
         ? {
@@ -295,6 +312,7 @@ export class ResearchAnalysisService {
       return {
         context,
         analysisRun: currentRun,
+        eligibleRecords,
         result: { metadata, quality: context.quality, result: report },
       };
     } catch (error) {

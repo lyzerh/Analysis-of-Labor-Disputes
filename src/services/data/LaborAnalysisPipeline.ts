@@ -14,6 +14,8 @@ import { DataService } from './dataService';
 import { db } from '../../db';
 import { SemanticEnrichmentService } from '../semantic/SemanticEnrichmentService';
 import type { SemanticResolver } from '../semantic/SemanticResolver';
+import { readAcceptedSemanticEntry } from '../semantic/SemanticAcceptedStorage';
+import type { SemanticAnalysisConfig } from '../../types';
 
 export interface PipelineProcessStats {
   totalRaw: number;
@@ -131,7 +133,7 @@ export class LaborAnalysisPipeline {
         : ReviewStorageService.getReview(rawDoc.id);
 
       // 5. 构建标准分析记录
-      const record = LaborCaseDatasetBuilder.buildSingleRecord(rawDoc, review);
+      const record = LaborCaseDatasetBuilder.buildSingleRecord(rawDoc, review, parsedResult);
 
       return {
         record,
@@ -309,6 +311,7 @@ export class LaborAnalysisPipeline {
     options: {
       enableSemanticResolution?: boolean;
       semanticResolver?: SemanticResolver;
+      semanticConfig?: SemanticAnalysisConfig;
     } = {},
   ): Promise<Map<string, AnalysisCaseRecord>> {
     const requestedIds = new Set(inputCaseIds);
@@ -332,10 +335,29 @@ export class LaborAnalysisPipeline {
       const doc = docsByInputId.get(inputId);
       if (!doc) continue;
       const review = reviews[doc.id] || null;
-      const processed = options.enableSemanticResolution
+      const processed = (options.enableSemanticResolution && options.semanticResolver)
         ? await this.processRawDocumentWithSemantic(doc, options, review)
         : this.processRawDocument(doc, review);
-      if (processed.record) records.set(inputId, processed.record);
+      if (processed.record) {
+        let record = processed.record;
+        if (options.enableSemanticResolution && !options.semanticResolver) {
+          const accepted = readAcceptedSemanticEntry(record.caseId);
+          if (accepted && accepted.audit.decision === 'pass' && record.semanticResolutionStatus !== 'needs_review') {
+            const matchesConfig = !options.semanticConfig?.enabled
+              || (accepted.provider === options.semanticConfig.provider
+                && accepted.model === options.semanticConfig.model
+                && accepted.promptVersion === options.semanticConfig.promptVersion);
+            if (matchesConfig) {
+              record = {
+                ...record,
+                semanticResolutionStatus: 'resolved',
+                semanticResolutionErrorCode: undefined,
+              };
+            }
+          }
+        }
+        records.set(inputId, record);
+      }
     }
     return records;
   }

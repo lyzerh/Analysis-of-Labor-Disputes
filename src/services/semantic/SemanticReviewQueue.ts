@@ -52,6 +52,10 @@ export interface SemanticReviewItem {
   reviewedResult?: ReviewedSemanticResult;
   /** Technical attempts remain available after retry or human annotation. */
   technicalFailureHistory?: SemanticTechnicalFailure[];
+  /** Optional ClaimIdentity hashes bound at review-item creation time to guard against re-parse claim drift. */
+  claimIdentityHashes?: Record<string, string>;
+  /** Optional raw-document SHA-256 contentHash bound at review-item creation time. */
+  sourceContentHash?: string;
 }
 
 export interface ReviewedSemanticResult {
@@ -95,6 +99,8 @@ export interface CreateSemanticReviewItemInput {
   id?: string;
   candidateStatus?: 'ai_candidate' | 'no_candidate';
   technicalFailureHistory?: SemanticTechnicalFailure[];
+  claimIdentityHashes?: Record<string, string>;
+  sourceContentHash?: string;
 }
 
 export const semanticReviewReasonLabels: Record<SemanticAuditReasonCode, string> = {
@@ -205,7 +211,10 @@ export function getCurrentSemanticReviewAudit(
 ): SemanticLocalAuditResult | undefined {
   const context = contextOverride || legacyAuditContext(item);
   if (!context || !isAuditContext(context)) return undefined;
-  return auditSemanticResolutionResult(currentSemanticReviewResult(item), context);
+  const effectiveContext = item.status === 'reviewed'
+    ? { ...context, requireGroundedEvidence: false }
+    : context;
+  return auditSemanticResolutionResult(currentSemanticReviewResult(item), effectiveContext);
 }
 
 /** Creates a pending item only for an audit failure; audit pass returns null. */
@@ -236,6 +245,10 @@ export function createSemanticReviewItemFromAudit(
     ...(targets.length > 0 ? { unresolvedTargets: JSON.parse(JSON.stringify(targets)) as SemanticTarget[] } : {}),
     ...(input.context !== undefined ? { context: input.context } : {}),
     ...(input.technicalFailureHistory ? { technicalFailureHistory: JSON.parse(JSON.stringify(input.technicalFailureHistory)) as SemanticTechnicalFailure[] } : {}),
+    ...(input.claimIdentityHashes && Object.keys(input.claimIdentityHashes).length > 0
+      ? { claimIdentityHashes: { ...input.claimIdentityHashes } }
+      : {}),
+    ...(input.sourceContentHash ? { sourceContentHash: input.sourceContentHash } : {}),
     createdAt: input.createdAt,
   };
 }
@@ -355,6 +368,29 @@ export function applySemanticReviewCorrection(
   return parseSemanticResolutionResult(next);
 }
 
+const stripUngroundedSourceEvidence = (
+  result: SemanticResolutionResult,
+  rawText: string | undefined,
+): SemanticResolutionResult => {
+  if (!rawText) return result;
+  const keepIfGrounded = <T extends { sourceEvidence?: { text: string; start?: number; end?: number } }>(
+    entry: T,
+  ): T => {
+    if (!entry.sourceEvidence) return entry;
+    const text = entry.sourceEvidence.text.trim();
+    if (text.length > 0 && rawText.includes(text)) return entry;
+    const { sourceEvidence: _removed, ...rest } = entry;
+    return rest as T;
+  };
+  return {
+    ...result,
+    parties: result.parties.map(keepIfGrounded),
+    claims: result.claims.map(keepIfGrounded),
+    judgmentItems: result.judgmentItems.map(keepIfGrounded),
+    claimResolutions: result.claimResolutions.map(keepIfGrounded),
+  };
+};
+
 export function reviewSemanticReviewItem(
   item: SemanticReviewItem,
   correction: SemanticReviewCorrection,
@@ -370,23 +406,44 @@ export function reviewSemanticReviewItem(
         ? reviewedResult.unresolvedReasonCodes
       : ['outcome_unclear'],
     });
-  } else if (item.candidateStatus === 'no_candidate') {
+  } else {
     const hasUnclearClaim = reviewedResult.claimResolutions.some((resolution) => resolution.outcome === 'unclear');
     const hasUnclearOutcome = [
       reviewedResult.applicantOutcome,
       reviewedResult.employeeOutcome,
       reviewedResult.employerOutcome,
     ].some((outcome) => outcome === 'unclear');
-    reviewedResult = parseSemanticResolutionResult({
-      ...reviewedResult,
-      status: hasUnclearClaim || hasUnclearOutcome ? 'unresolved' : 'resolved',
-      confidence: hasUnclearClaim || hasUnclearOutcome ? 0 : 1,
-      ...(hasUnclearClaim || hasUnclearOutcome ? { unresolvedReasonCodes: ['outcome_unclear'] } : { unresolvedReasonCodes: undefined }),
-      resolverErrorCode: undefined,
-      claimResolutions: reviewedResult.claimResolutions.map((resolution) => resolution.outcome === 'unclear'
-        ? resolution
-        : { ...resolution, confidence: 1 }),
-    });
+    const hasUnknownApplicant = reviewedResult.applicantRole === 'unknown';
+    const allDeterminate = !hasUnclearClaim && !hasUnclearOutcome && !hasUnknownApplicant;
+
+    if (item.candidateStatus === 'no_candidate') {
+      reviewedResult = parseSemanticResolutionResult({
+        ...reviewedResult,
+        status: hasUnclearClaim || hasUnclearOutcome ? 'unresolved' : 'resolved',
+        confidence: hasUnclearClaim || hasUnclearOutcome ? 0 : 1,
+        ...(hasUnclearClaim || hasUnclearOutcome ? { unresolvedReasonCodes: ['outcome_unclear'] } : { unresolvedReasonCodes: undefined }),
+        resolverErrorCode: undefined,
+        claimResolutions: reviewedResult.claimResolutions.map((resolution) => resolution.outcome === 'unclear'
+          ? resolution
+          : { ...resolution, confidence: 1 }),
+      });
+    } else if (allDeterminate) {
+      // Human approval/editing of a determinate AI candidate becomes the
+      // authoritative value: elevate confidence to 1, promote status to
+      // resolved, clear stale unresolved codes, and drop ungrounded AI quotes.
+      const cleaned = stripUngroundedSourceEvidence(reviewedResult, item.auditContext?.rawText);
+      reviewedResult = parseSemanticResolutionResult({
+        ...cleaned,
+        status: 'resolved',
+        confidence: 1,
+        unresolvedReasonCodes: undefined,
+        resolverErrorCode: undefined,
+        claimResolutions: cleaned.claimResolutions.map((resolution) => ({
+          ...resolution,
+          confidence: 1,
+        })),
+      });
+    }
   }
   const reviewed: ReviewedSemanticResult = {
     source: 'human_review',

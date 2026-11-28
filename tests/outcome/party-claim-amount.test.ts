@@ -13,23 +13,23 @@ describe('Party and procedural-role contract', () => {
 
   it('does not let nested original-trial labels overwrite the real appellant parties', () => {
     const text = [
-      '上诉人（原审被告）：广州曰之昇科技有限公司，住所地广州市。',
-      '被上诉人（原审原告）：廖春群，女，住湖南省。',
+      '上诉人（原审被告）：广州甲科技有限公司，住所地广州市。',
+      '被上诉人（原审原告）：廖某，女，住湖南省。',
       '劳动关系是指用人单位招用劳动者为其成员。',
     ].join('\n');
     const result = LaborInfoParserAdapter.recognizeParties(text);
-    expect(result.employeeParty).toBe('廖春群');
-    expect(result.employerParty).toBe('广州曰之昇科技有限公司');
+    expect(result.employeeParty).toBe('廖某');
+    expect(result.employerParty).toBe('广州甲科技有限公司');
   });
 
   it('recognizes employee and employer when consolidated cases list both as appellants', () => {
     const text = [
-      '上诉人［一案原告、另一案被告］:广州市雅莲酒店管理有限公司，住所地广州市。',
-      '上诉人［一案被告、另一案原告］:张先甫，男，住湖北省。',
+      '上诉人［一案原告、另一案被告］:广州乙酒店管理有限公司，住所地广州市。',
+      '上诉人［一案被告、另一案原告］:张某，男，住湖北省。',
     ].join('\n');
     const result = LaborInfoParserAdapter.recognizeParties(text);
-    expect(result.employeeParty).toBe('张先甫');
-    expect(result.employerParty).toBe('广州市雅莲酒店管理有限公司');
+    expect(result.employeeParty).toBe('张某');
+    expect(result.employerParty).toBe('广州乙酒店管理有限公司');
   });
 
   it.each([

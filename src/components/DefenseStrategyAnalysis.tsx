@@ -57,6 +57,7 @@ interface DefenseStrategyAnalysisProps {
 export const DefenseStrategyAnalysis: React.FC<DefenseStrategyAnalysisProps> = ({ initialAnalysisRunId = '', onAnalysisRunSelect }) => {
   const { t } = useTranslation();
   const [allRecords, setAllRecords] = useState<AnalysisCaseRecord[]>([]);
+  const [eligibleRecords, setEligibleRecords] = useState<AnalysisCaseRecord[]>([]);
   const [report, setReport] = useState<DefenseAnalysisReport | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [analysisRuns, setAnalysisRuns] = useState<AnalysisRun[]>([]);
@@ -106,8 +107,11 @@ export const DefenseStrategyAnalysis: React.FC<DefenseStrategyAnalysisProps> = (
         selectedAnalysisRunId,
         (records, admissionOptions) => DefenseStrategyAnalyzer.analyze(records, admissionOptions),
       );
+      const projectedEligible = execution.eligibleRecords ?? [];
+      const projectedById = new Map(projectedEligible.map((item) => [item.caseId, item]));
       setResearchContext(execution.context);
-      setAllRecords(execution.context.records);
+      setEligibleRecords(projectedEligible);
+      setAllRecords(execution.context.records.map((item) => projectedById.get(item.caseId) ?? item));
       const generatedReport = execution.result?.result ?? null;
       setReport(generatedReport);
       setResearchMetadata(execution.result?.metadata ?? null);
@@ -238,7 +242,7 @@ export const DefenseStrategyAnalysis: React.FC<DefenseStrategyAnalysisProps> = (
               handleOpenDrilldown(
                 t('defense.ui.employerSupportedCard'),
                 t('defense.employerSupportedDescription'),
-                filterAnalyticsEligibleRecords(allRecords).eligibleRecords
+                (eligibleRecords.length > 0 ? eligibleRecords : filterAnalyticsEligibleRecords(allRecords).eligibleRecords)
                   .filter((r) => r.employerOutcome === 'supported').map((r) => r.caseId)
               )
             }
@@ -268,9 +272,10 @@ export const DefenseStrategyAnalysis: React.FC<DefenseStrategyAnalysisProps> = (
               handleOpenDrilldown(
                 t('defense.ui.employerNotFullyCard'),
                 t('defense.ui.analysisScope'),
-                filterAnalyticsEligibleRecords(allRecords).eligibleRecords.filter((r) => (
-                  r.employerOutcome === 'partially_supported' || r.employerOutcome === 'not_supported'
-                )).map((r) => r.caseId)
+                (eligibleRecords.length > 0 ? eligibleRecords : filterAnalyticsEligibleRecords(allRecords).eligibleRecords)
+                  .filter((r) => (
+                    r.employerOutcome === 'partially_supported' || r.employerOutcome === 'not_supported'
+                  )).map((r) => r.caseId)
               )
             }
             className="bg-rose-50/60 border border-rose-200 rounded-2xl p-4 shadow-sm hover:shadow transition-all cursor-pointer group"
@@ -767,7 +772,7 @@ export const DefenseStrategyAnalysis: React.FC<DefenseStrategyAnalysisProps> = (
                           <div className="font-mono font-bold text-xs">{t('defense.ui.countLabel', { count: cell.caseCount })}</div>
                           <div className="font-mono text-3xs opacity-80 mt-0.5">
                             {t('defense.ui.rate', { rate: formatRateWithDenominator(rate, cell.employerSupportedCount, cell.knownOutcomeDenominator) })}
-                            {cell.employerUnclearCount > 0 ? `{t('defense.ui.excludedUnclear', { count: cell.employerUnclearCount })}` : ''}
+                            {cell.employerUnclearCount > 0 ? ` ${t('defense.ui.excludedUnclear', { count: cell.employerUnclearCount })}` : ''}
                           </div>
                         </td>
                       );

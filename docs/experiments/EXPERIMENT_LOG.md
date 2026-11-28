@@ -35,6 +35,10 @@ category was not fully accounted for, it remains `Not recorded / unavailable`.
 | E13 | Not recorded / unavailable | Stage 1 → Stage 2 end-to-end | `383577`; `383669` | Not recorded / unavailable | Not recorded / unavailable | 5 + 5 | 0/5 correct classified on 383577; 5/5 safe unresolved on 383669 | Not recorded / unavailable on 383577; 5/5 on 383669 | Not recorded / unavailable on 383577; 0 reported on 383669 | Not recorded / unavailable | End-to-end behavior remained limited by Stage 1; the pipeline preserved safe unresolved output for the insufficient-context case. | Do not credit Stage 2 stability to the end-to-end system unless Stage 1 supplies a verified relationship. |
 | E14 | Not recorded / unavailable | Stage 1 reproducibility replay | Isolated, orchestrated, and combined replays | Not recorded / unavailable | Not recorded / unavailable | 10 isolated + 10 orchestrated = 20 combined | 0/10 gold isolated; 0/10 gold orchestrated; 0/20 gold combined | Not recorded / unavailable | Not recorded / unavailable | Not recorded / unavailable | Historical small-sample result could not be reproduced. Later canonical reconstruction showed isolated/orchestrated payload equality. | Preserve the historical early 4/5 result, but use the replay result as the reproducibility limitation and do not claim replication. |
 
+## 2026-11-28 Pilot Benchmark
+
+See [Semantic Resolution Pilot — November 2026](./semantic-resolution-2026-11.md). The report records a fixed pilot of 11 anonymized Guangdong judgments and 16 identity-verified substantive Gold claims: 16/16 successful model calls, 9/16 auto-accepted with 8/9 Gold agreement, and 7/16 routed to review. The case-level pipeline changed from 3 accepted / 4 blocked / 4 review to 7 accepted / 0 blocked / 4 review after targeted fixes. These are separate metrics and do not establish general accuracy. At this release milestone, automated verification passed 71 test files / 920 tests, lint, production build and Pages build.
+
 ## Required Case Records
 
 ### `case_raw_laborinfo_383577 / claim_3`

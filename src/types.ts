@@ -766,6 +766,8 @@ export interface AnalysisRun {
   errorCode?: string;
   errorMessage?: string;
   provenanceHash: string;
+  /** Frozen copy of admitted/projected records captured when this AnalysisRun completed, ensuring deterministic replay. */
+  frozenRecordsSnapshot?: AnalysisCaseRecord[];
   /** Frozen copy of the Snapshot geography; legacy runs default to all. */
   geographicScope?: {
     mode: 'all' | 'province' | 'pearl_river_delta' | 'custom_cities';
@@ -985,6 +987,8 @@ export interface LaborInfoParsedResult {
 
   // 诉求列表
   claims: LaborInfoClaimItem[];
+  /** Neutral case-level disposition items extracted verbatim for downstream semantic resolution. */
+  judgmentItems?: JudgmentActionItem[];
   outcomeDiagnostics?: OutcomeResolutionDiagnostic[];
   unresolvedReferences: ClaimReferenceCandidate[];
   semanticRelations?: AppliedSemanticRelation[];

@@ -280,6 +280,7 @@ export class LaborCaseDatasetBuilder {
       employerDefenses,
       evidence,
       claims,
+      ...(parsed.judgmentItems && parsed.judgmentItems.length > 0 ? { judgmentItems: parsed.judgmentItems } : {}),
       unresolvedReferences: parsed.unresolvedReferences || [],
       semanticRelations: parsed.semanticRelations,
       humanReviewCandidates: parsed.humanReviewCandidates,
@@ -411,7 +412,7 @@ export class LaborCaseDatasetBuilder {
     parsed: LaborInfoParsedResult
   ): { city: string; isPRD: boolean } {
     let city = parsed.city || '其他城市';
-    city = city.replace('市', '');
+    if (city !== '其他城市') { city = city.replace(/市$/, ''); }
     const isPRD = PRD_CITIES.some(p => p.name === city || p.aliases.includes(city));
     return { city, isPRD };
   }

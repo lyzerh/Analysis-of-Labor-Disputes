@@ -8,3 +8,5 @@ audit-output/
 *.log
 .env*
 !.env.example
+lawlens-4c3-reconstructed-context.json
+*-reconstructed-context.json

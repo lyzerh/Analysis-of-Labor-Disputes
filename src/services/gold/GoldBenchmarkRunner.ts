@@ -278,7 +278,8 @@ const resultForAuditedResolution = (claim: EligibleBenchmarkClaim, audited: Audi
       auditReasonCodes: audit.reasonCodes,
     };
   }
-  const identityStatus = identityStatusFor(claim.record, claim.claimId, claim.goldClaimIdentity?.claimIdentityHash || claim.goldClaimIdentityHash || claim.claimIdentityHash);
+  const runtimeClaimId = claim.runtimeClaimId || claim.claimId;
+  const identityStatus = identityStatusFor(claim.record, runtimeClaimId, claim.goldClaimIdentity?.claimIdentityHash || claim.goldClaimIdentityHash || claim.claimIdentityHash);
   if (identityStatus !== 'verified') {
     return {
       ...technicalResult(claim, Date.now() - latencyMs, 'identity_mismatch', 'Gold claim identity was not verified before comparison.'),
@@ -291,10 +292,9 @@ const resultForAuditedResolution = (claim: EligibleBenchmarkClaim, audited: Audi
       comparison: 'identity_mismatch',
     };
   }
-  const runtimeClaimId = claim.runtimeClaimId || claim.claimId;
   const resolution = result.claimResolutions.find((item) => item.claimId === runtimeClaimId || item.claimId === claim.claimId);
   const aiOutcome = (resolution?.outcome || 'unclear') as GoldOutcome;
-  const explicit = aiOutcome !== 'unclear';
+  const explicit = aiOutcome !== 'unclear' && audit.decision === 'pass';
   const comparison = !explicit ? 'unresolved' : aiOutcome === claim.goldOutcome ? 'correct' : 'incorrect';
   return {
     caseId: claim.caseId,

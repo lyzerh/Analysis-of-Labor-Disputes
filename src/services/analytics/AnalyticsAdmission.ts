@@ -1,4 +1,5 @@
-import type { AnalysisCaseRecord } from '../../types';
+import type { AnalysisCaseRecord, SemanticAnalysisConfig } from '../../types';
+import { readAcceptedSemanticEntry } from '../semantic/SemanticAcceptedStorage';
 import { readSemanticReviewItems } from '../semantic/SemanticReviewStorage';
 import {
   getCurrentSemanticReviewAudit,
@@ -15,6 +16,7 @@ import {
 import type { SemanticLocalAuditResult } from '../semantic/SemanticResultAudit';
 import { auditSemanticResolutionResult } from '../semantic/SemanticResultAudit';
 import { traceSemantic } from '../semantic/SemanticTracing';
+import { buildClaimIdentity, findClaimForIdentity } from '../gold/ClaimIdentity';
 
 /**
  * The only admission decision used by formal analytics. Legacy parser fields
@@ -35,6 +37,8 @@ export type AnalyticsAdmissionReasonCode =
 export interface AcceptedSemanticResult {
   source: AnalyticsAdmissionSource;
   result: ResolvedSemanticResult | SemanticResolutionResult;
+  /** Optional ClaimIdentity hash map to resolve shifted claim IDs safely on overlay. */
+  claimIdentityHashes?: Record<string, string>;
 }
 
 export interface AnalyticsAdmissionResult {
@@ -55,6 +59,10 @@ export interface AnalyticsAdmissionInput {
   reviewItem?: SemanticReviewItem | null;
   reviewItems?: readonly SemanticReviewItem[];
   technicalErrorCode?: string | null;
+  /** When false (e.g. a rule-only AnalysisRun with semantic.enabled === false), LLM semantic results are excluded. */
+  allowAcceptedLlmSemantic?: boolean;
+  /** Optional AnalysisRun semantic provenance contract used to match persisted LLM entries. */
+  semanticConfig?: SemanticAnalysisConfig;
 }
 
 export interface AnalyticsAdmissionFilterOptions {
@@ -65,6 +73,8 @@ export interface AnalyticsAdmissionFilterOptions {
   audits?: ReadonlyMap<string, SemanticLocalAuditResult>;
   ruleResults?: ReadonlyMap<string, ResolvedSemanticResult>;
   technicalErrors?: ReadonlyMap<string, string>;
+  allowAcceptedLlmSemantic?: boolean;
+  semanticConfig?: SemanticAnalysisConfig;
   getAdmissionInput?: (
     record: AnalysisCaseRecord,
   ) => Partial<Omit<AnalyticsAdmissionInput, 'record'>>;
@@ -86,10 +96,25 @@ export const applyAcceptedSemanticResultToRecord = (
   record: AnalysisCaseRecord,
   accepted?: AcceptedSemanticResult,
 ): AnalysisCaseRecord => {
-  if (!accepted || accepted.source !== 'human_review') return record;
+  if (!accepted || (accepted.source !== 'human_review' && accepted.source !== 'llm')) return record;
   const result = accepted.result;
-  const resolutions = new Map(result.claimResolutions.map((resolution) => [resolution.claimId, resolution]));
-  const semanticClaims = new Map(result.claims.map((claim) => [claim.id, claim]));
+  const identityHashes = accepted.claimIdentityHashes;
+  const resolveTargetClaimId = (sourceClaimId: string): string => {
+    const storedHash = identityHashes?.[sourceClaimId];
+    if (!storedHash) return sourceClaimId;
+    const matched = findClaimForIdentity(record, sourceClaimId, storedHash);
+    if (matched?.id && buildClaimIdentity(record, matched).claimIdentityHash === storedHash) {
+      return matched.id;
+    }
+    return sourceClaimId;
+  };
+  const resolutions = new Map(result.claimResolutions.map((resolution) => [resolveTargetClaimId(resolution.claimId), resolution]));
+  const semanticClaims = new Map(result.claims.map((claim) => [resolveTargetClaimId(claim.id), claim]));
+  const resolvedClaimIds = new Set(
+    result.claimResolutions
+      .filter((resolution) => resolution.outcome !== 'unclear')
+      .map((resolution) => resolveTargetClaimId(resolution.claimId)),
+  );
   const claims = record.claims.map((claim) => {
     if (!claim.id) return claim;
     const semanticClaim = semanticClaims.get(claim.id);
@@ -104,12 +129,37 @@ export const applyAcceptedSemanticResultToRecord = (
       ...(resolution ? {
         supportStatus: resolution.outcome,
         ...(resolution.awardedAmount !== undefined ? { awardedAmount: resolution.awardedAmount } : {}),
+        ...(resolution.outcome !== 'unclear' && claim.referenceResolution
+          ? {
+            referenceResolution: {
+              ...claim.referenceResolution,
+              resolutionMethod: 'llm' as const,
+              needsSemanticResolution: false,
+            },
+          }
+          : {}),
       } : {}),
     };
   });
+  const outcomeDiagnostics = (record.outcomeDiagnostics || []).map((diagnostic) => {
+    if (diagnostic.claimId && resolvedClaimIds.has(diagnostic.claimId)) {
+      return { ...diagnostic, needsReview: false };
+    }
+    if (!diagnostic.claimId && result.applicantOutcome !== 'unclear' && result.employeeOutcome !== 'unclear' && result.employerOutcome !== 'unclear') {
+      return { ...diagnostic, needsReview: false };
+    }
+    return diagnostic;
+  });
+  const unresolvedReferences = (record.unresolvedReferences || []).filter((reference) => (
+    reference.referencedClaimIds.length === 0
+      ? !(result.applicantOutcome !== 'unclear' && result.employeeOutcome !== 'unclear' && result.employerOutcome !== 'unclear')
+      : reference.referencedClaimIds.some((claimId) => !resolvedClaimIds.has(claimId))
+  ));
   return {
     ...record,
     claims,
+    outcomeDiagnostics,
+    unresolvedReferences,
     applicantRole: result.applicantRole,
     applicantOutcome: result.applicantOutcome,
     employeeOutcome: result.employeeOutcome,
@@ -198,23 +248,43 @@ const currentAuditForReviewItem = (item: SemanticReviewItem): SemanticLocalAudit
   getCurrentSemanticReviewAudit(item)
 );
 
-type HumanReviewEntry = { item: SemanticReviewItem; accepted: AcceptedSemanticResult };
+const sortReviewItemsByLatest = (items: readonly SemanticReviewItem[]): SemanticReviewItem[] => [...items]
+  .sort((left, right) => (left.reviewedAt || left.createdAt).localeCompare(right.reviewedAt || right.createdAt)
+    || left.id.localeCompare(right.id));
 
-const humanReviewEntries = (items: readonly SemanticReviewItem[]): HumanReviewEntry[] => items
-  .filter((item) => item.status === 'reviewed')
-  .map((item) => ({ item, accepted: humanReviewResult(item) }))
-  .filter((entry): entry is HumanReviewEntry => entry.accepted !== undefined);
+const latestReviewedItem = (items: readonly SemanticReviewItem[]): SemanticReviewItem | undefined => sortReviewItemsByLatest(
+  items.filter((item) => item.status === 'reviewed'),
+).at(-1);
 
-const latestHumanReviewEntry = (
-  items: readonly SemanticReviewItem[],
-): HumanReviewEntry | undefined => humanReviewEntries(items)
-  .sort((left, right) => (left.item.reviewedAt || left.item.createdAt).localeCompare(right.item.reviewedAt || right.item.createdAt)
-    || left.item.id.localeCompare(right.item.id))
-  .at(-1);
-
-const latestHumanReview = (
-  items: readonly SemanticReviewItem[],
-): AcceptedSemanticResult | undefined => latestHumanReviewEntry(items)?.accepted;
+const persistedSemanticFor = (input: AnalyticsAdmissionInput): {
+  semanticResult?: SemanticResolutionResult | null;
+  audit?: SemanticLocalAuditResult | null;
+  semanticAuditContext?: SemanticReviewAuditContext | null;
+} => {
+  if (input.allowAcceptedLlmSemantic === false) {
+    return {};
+  }
+  if (input.semanticResult !== undefined) {
+    return {
+      semanticResult: input.semanticResult,
+      audit: input.audit,
+      semanticAuditContext: input.semanticAuditContext,
+    };
+  }
+  const stored = readAcceptedSemanticEntry(input.record.caseId);
+  if (!stored) return {};
+  if (input.semanticConfig?.enabled) {
+    const providerMatch = stored.provider === input.semanticConfig.provider;
+    const modelMatch = stored.model === input.semanticConfig.model;
+    const promptMatch = stored.promptVersion === input.semanticConfig.promptVersion;
+    if (!providerMatch || !modelMatch || !promptMatch) return {};
+  }
+  return {
+    semanticResult: stored.result,
+    audit: input.audit ?? stored.audit,
+    semanticAuditContext: input.semanticAuditContext ?? stored.auditContext,
+  };
+};
 
 /**
  * Resolves the trusted semantic source in the required order. This helper is
@@ -225,21 +295,25 @@ export const resolveAcceptedSemanticResult = (
 ): AcceptedSemanticResult | undefined => {
   const reviews = reviewCandidates(input);
   if (reviews.some((item) => item.status === 'pending')) return undefined;
-  const reviewedItems = reviews.filter((item) => item.status === 'reviewed');
-  if (reviewedItems.some((item) => !humanReviewResult(item))) return undefined;
-  const reviewed = latestHumanReview(reviewedItems);
-  if (reviewed) {
-    const reviewedItem = latestHumanReviewEntry(reviewedItems)?.item;
-    const currentAudit = reviewedItem ? currentAuditForReviewItem(reviewedItem) : undefined;
+  const latestReview = latestReviewedItem(reviews);
+  if (latestReview) {
+    const reviewed = humanReviewResult(latestReview);
+    if (!reviewed) return undefined;
+    const currentAudit = currentAuditForReviewItem(latestReview);
     if (currentAudit && !auditPassed(currentAudit)) return undefined;
     return reviewed;
   }
 
-  if (input.semanticResult?.status === 'resolved'
-    && !input.semanticResult.resolverErrorCode
-    && auditPassed(currentAuditForResult(input.semanticResult, input.semanticAuditContext, input.audit))) {
+  const resolvedSemantic = persistedSemanticFor(input);
+  if (resolvedSemantic.semanticResult?.status === 'resolved'
+    && !resolvedSemantic.semanticResult.resolverErrorCode
+    && auditPassed(currentAuditForResult(
+      resolvedSemantic.semanticResult,
+      resolvedSemantic.semanticAuditContext,
+      resolvedSemantic.audit,
+    ))) {
     try {
-      const result = parseSemanticResolutionResult(input.semanticResult);
+      const result = parseSemanticResolutionResult(resolvedSemantic.semanticResult);
       return semanticResultHasCriticalUnclear(result)
         ? undefined
         : { source: 'llm', result };
@@ -301,39 +375,49 @@ export const evaluateAnalyticsAdmission = (
   if (reviews.some((item) => item.status === 'pending')) {
     return { status: 'blocked', reasonCodes: ['review_pending'] };
   }
-  const reviewedItems = reviews.filter((item) => item.status === 'reviewed');
-  const hasMalformedReviewedItem = reviewedItems.some((item) => !humanReviewResult(item));
-  const reviewedResults = reviewedItems
-    .map(humanReviewResult)
-    .filter((item): item is AcceptedSemanticResult => item !== undefined);
-  const reviewed = latestHumanReview(reviewedItems);
+  const latestReview = latestReviewedItem(reviews);
 
-  // Human review is the highest-priority source. Do not fall through to an
-  // older LLM or rule result when an approved review is malformed.
-  if (reviewed || hasMalformedReviewedItem) {
+  // Human review is the highest-priority source. Evaluate the latest completed
+  // review so an earlier unresolved attempt does not permanently poison a newer
+  // valid approval, while still blocking malformed latest reviews.
+  if (latestReview) {
+    const reviewed = humanReviewResult(latestReview);
     if (!reviewed) {
       addReason(reasons, 'technical_failure');
+    } else {
+      if (reviewed.result.status === 'unresolved') {
+        addReason(reasons, 'semantic_unresolved');
+      }
+      if (semanticResultHasCriticalUnclear(reviewed.result)) {
+        addReason(reasons, 'critical_outcome_unclear');
+      }
+      if ('resolverErrorCode' in reviewed.result && reviewed.result.resolverErrorCode) {
+        addReason(reasons, 'technical_failure');
+      }
+      const reviewedAudit = currentAuditForReviewItem(latestReview);
+      if (reviewedAudit && !auditPassed(reviewedAudit)) {
+        addReason(reasons, 'audit_failed');
+      }
+      if (latestReview.claimIdentityHashes && Object.keys(latestReview.claimIdentityHashes).length > 0) {
+        const hasIdentityDrift = reviewed.result.claimResolutions.some((resolution) => {
+          const storedHash = latestReview.claimIdentityHashes?.[resolution.claimId];
+          if (!storedHash) return false;
+          const matched = findClaimForIdentity(input.record, resolution.claimId, storedHash);
+          return !matched || buildClaimIdentity(input.record, matched).claimIdentityHash !== storedHash;
+        });
+        if (hasIdentityDrift) {
+          addReason(reasons, 'audit_failed');
+        }
+      }
     }
-    if (reviewedResults.some((item) => item.result.status === 'unresolved')) {
-      addReason(reasons, 'semantic_unresolved');
-    }
-    if (reviewedResults.some((item) => semanticResultHasCriticalUnclear(item.result))) {
-      addReason(reasons, 'critical_outcome_unclear');
-    }
-    if (reviewedResults.some((item) => 'resolverErrorCode' in item.result && item.result.resolverErrorCode)) {
-      addReason(reasons, 'technical_failure');
-    }
-    const latestReviewedItem = latestHumanReviewEntry(reviewedItems)?.item;
-    const reviewedAudit = latestReviewedItem ? currentAuditForReviewItem(latestReviewedItem) : undefined;
-    if (reviewedAudit && !auditPassed(reviewedAudit)) {
-      addReason(reasons, 'audit_failed');
-    }
-    if (reasons.size === 0) {
+    if (reasons.size === 0 && reviewed) {
       return {
         status: 'eligible',
         reasonCodes: [],
         source: 'human_review',
-        acceptedSemanticResult: reviewed,
+        acceptedSemanticResult: latestReview.claimIdentityHashes
+          ? { ...reviewed, claimIdentityHashes: latestReview.claimIdentityHashes }
+          : reviewed,
       };
     }
     return { status: 'blocked', reasonCodes: [...reasons] };
@@ -346,23 +430,37 @@ export const evaluateAnalyticsAdmission = (
     addReason(reasons, 'technical_failure');
   }
 
-  if (input.semanticResult) {
+  const resolvedSemantic = persistedSemanticFor(input);
+  if (resolvedSemantic.semanticResult) {
     const currentAudit = currentAuditForResult(
-      input.semanticResult,
-      input.semanticAuditContext,
-      input.audit,
+      resolvedSemantic.semanticResult,
+      resolvedSemantic.semanticAuditContext,
+      resolvedSemantic.audit,
     );
-    if (input.semanticResult.resolverErrorCode) addReason(reasons, 'technical_failure');
-    if (input.semanticResult.status === 'unresolved') addReason(reasons, 'semantic_unresolved');
+    if (resolvedSemantic.semanticResult.resolverErrorCode) addReason(reasons, 'technical_failure');
+    if (resolvedSemantic.semanticResult.status === 'unresolved') addReason(reasons, 'semantic_unresolved');
     if (!currentAudit) addReason(reasons, 'missing_accepted_semantic_result');
     else if (!auditPassed(currentAudit)) addReason(reasons, 'audit_failed');
-    if (input.semanticResult.status === 'resolved'
-      && (semanticResultHasCriticalUnclear(input.semanticResult)
-      || recordHasCriticalUnclear(input.record))) {
-      addReason(reasons, 'critical_outcome_unclear');
+    if (resolvedSemantic.semanticResult.status === 'resolved') {
+      const hasVerifiedAuditContext = Boolean(resolvedSemantic.semanticAuditContext && auditPassed(currentAudit));
+      const projectedRecord = hasVerifiedAuditContext
+        ? applyAcceptedSemanticResultToRecord(input.record, {
+          source: 'llm',
+          result: resolvedSemantic.semanticResult,
+        })
+        : input.record;
+      if (semanticResultHasCriticalUnclear(resolvedSemantic.semanticResult)
+        || recordHasCriticalUnclear(projectedRecord)) {
+        addReason(reasons, 'critical_outcome_unclear');
+      }
     }
     if (reasons.size === 0) {
-      const accepted = resolveAcceptedSemanticResult(input);
+      const accepted = resolveAcceptedSemanticResult({
+        ...input,
+        semanticResult: resolvedSemantic.semanticResult,
+        audit: resolvedSemantic.audit,
+        semanticAuditContext: resolvedSemantic.semanticAuditContext,
+      });
       if (!accepted) addReason(reasons, 'missing_accepted_semantic_result');
       if (reasons.size > 0) return { status: 'blocked', reasonCodes: [...reasons] };
       return {
@@ -436,6 +534,12 @@ export const filterAnalyticsEligibleRecords = (
       technicalErrorCode: extra.technicalErrorCode !== undefined
         ? extra.technicalErrorCode
         : options.technicalErrors?.get(record.caseId),
+      allowAcceptedLlmSemantic: extra.allowAcceptedLlmSemantic !== undefined
+        ? extra.allowAcceptedLlmSemantic
+        : options.allowAcceptedLlmSemantic,
+      semanticConfig: extra.semanticConfig !== undefined
+        ? extra.semanticConfig
+        : options.semanticConfig,
     });
     traceSemantic('analyticsAdmission', {
       caseId: record.caseId,

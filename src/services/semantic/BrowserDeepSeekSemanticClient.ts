@@ -144,12 +144,25 @@ export const createBrowserDeepSeekSemanticClient = (
               : null,
         });
       }
-      if ((finishReason === 'length' || nativeFinishReason === 'length') && !text) {
-        throw providerError(
-          'DeepSeek semantic output was truncated before JSON content was generated',
-          response.status,
-          'output_truncated',
-        );
+      if (finishReason === 'length' || nativeFinishReason === 'length') {
+        let completeJson = false;
+        if (text) {
+          try {
+            JSON.parse(text);
+            completeJson = true;
+          } catch {
+            completeJson = false;
+          }
+        }
+        if (!completeJson) {
+          throw providerError(
+            text
+              ? 'DeepSeek semantic JSON output was truncated before completion'
+              : 'DeepSeek semantic output was truncated before JSON content was generated',
+            response.status,
+            'output_truncated',
+          );
+        }
       }
       return { text };
     },

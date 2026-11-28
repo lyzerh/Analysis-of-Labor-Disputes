@@ -7,6 +7,7 @@ import type {
   SemanticJudgmentItem,
   SemanticParty,
   SemanticReasonCode,
+  SemanticResultProvenance,
   SemanticResolutionResult,
   SemanticTargetType,
   SourceEvidence,
@@ -137,7 +138,6 @@ export const SEMANTIC_RESOLUTION_RESULT_JSON_SCHEMA = Object.freeze({
     employerOutcome: { type: 'string', enum: [...SEMANTIC_OUTCOME_STATUSES] },
     confidence: { type: 'number', minimum: 0, maximum: 1 },
     unresolvedReasonCodes: { type: 'array', items: { type: 'string', enum: [...SEMANTIC_REASON_CODES] } },
-    resolverErrorCode: { type: 'string', enum: [...SEMANTIC_RESOLVER_ERROR_CODES] },
   },
 } as const);
 
@@ -218,13 +218,32 @@ const isClaimResolution = (value: unknown): value is ClaimResolution => {
   return value.awardedAmount === undefined || isFiniteNumberInRange(value.awardedAmount);
 };
 
-const issuesFor = (value: PlainObject): string[] => {
+export interface ParseSemanticResolutionResultOptions {
+  /** Reject local-only runtime fields (resolverErrorCode, provenance) when validating raw LLM output. */
+  strictProviderResponse?: boolean;
+}
+
+const isProvenance = (value: unknown): value is SemanticResultProvenance => isPlainObject(value)
+  && hasOnlyKeys(value, ['provider', 'model', 'promptVersion', 'resolvedAt'])
+  && isNonEmptyString(value.provider)
+  && isNonEmptyString(value.model)
+  && isNonEmptyString(value.promptVersion)
+  && isNonEmptyString(value.resolvedAt);
+
+const issuesFor = (value: PlainObject, options?: ParseSemanticResolutionResultOptions): string[] => {
   const issues: string[] = [];
-  if (!hasOnlyKeys(value, [
-    'status', 'resolver', 'parties', 'claims', 'judgmentItems', 'claimResolutions',
-    'applicantRole', 'applicantOutcome', 'employeeOutcome', 'employerOutcome',
-    'confidence', 'unresolvedReasonCodes', 'resolverErrorCode',
-  ])) issues.push('additional_properties');
+  const allowedKeys = options?.strictProviderResponse
+    ? [
+        'status', 'resolver', 'parties', 'claims', 'judgmentItems', 'claimResolutions',
+        'applicantRole', 'applicantOutcome', 'employeeOutcome', 'employerOutcome',
+        'confidence', 'unresolvedReasonCodes',
+      ]
+    : [
+        'status', 'resolver', 'parties', 'claims', 'judgmentItems', 'claimResolutions',
+        'applicantRole', 'applicantOutcome', 'employeeOutcome', 'employerOutcome',
+        'confidence', 'unresolvedReasonCodes', 'resolverErrorCode', 'provenance',
+      ];
+  if (!hasOnlyKeys(value, allowedKeys)) issues.push('additional_properties');
   if (value.status !== 'resolved' && value.status !== 'unresolved') issues.push('status');
   if (value.resolver !== 'llm') issues.push('resolver');
   if (!Array.isArray(value.parties) || value.parties.some((item) => !isParty(item))) issues.push('parties');
@@ -241,17 +260,23 @@ const issuesFor = (value: PlainObject): string[] => {
       || value.unresolvedReasonCodes.some((code) => !SEMANTIC_REASON_CODES.includes(code as SemanticReasonCode)))) {
     issues.push('unresolvedReasonCodes');
   }
-  if (value.resolverErrorCode !== undefined
+  if (!options?.strictProviderResponse && value.resolverErrorCode !== undefined
     && !SEMANTIC_RESOLVER_ERROR_CODES.includes(value.resolverErrorCode as SemanticResolverErrorCode)) {
     issues.push('resolverErrorCode');
+  }
+  if (!options?.strictProviderResponse && value.provenance !== undefined && !isProvenance(value.provenance)) {
+    issues.push('provenance');
   }
   return issues;
 };
 
 /** Strict, offline validation for the future LLM result contract. */
-export const parseSemanticResolutionResult = (value: unknown): SemanticResolutionResult => {
+export const parseSemanticResolutionResult = (
+  value: unknown,
+  options?: ParseSemanticResolutionResultOptions,
+): SemanticResolutionResult => {
   if (!isPlainObject(value)) throw new SemanticSchemaError(['result_not_object']);
-  const issues = issuesFor(value);
+  const issues = issuesFor(value, options);
   if (issues.length > 0) throw new SemanticSchemaError(issues.map((issue) => `result_${issue}`));
   return value as unknown as SemanticResolutionResult;
 };

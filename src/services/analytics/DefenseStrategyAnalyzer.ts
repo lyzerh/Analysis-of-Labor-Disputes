@@ -383,15 +383,20 @@ export class DefenseStrategyAnalyzer {
       relatedClaimNames = ['工资', '报酬', '奖金', '提成'];
     }
 
-    let claimsToCheck = record.claims;
+    const substantiveClaims = record.claims.filter((c) => c.claimType !== 'procedural_appeal');
+    if (substantiveClaims.length === 0) return 'unclear';
+    let claimsToCheck = substantiveClaims;
     if (relatedClaimNames.length > 0) {
-       const matched = record.claims.filter(c => relatedClaimNames.some(kw => c.claimName.includes(kw)));
+       const matched = substantiveClaims.filter(c => relatedClaimNames.some(kw => c.claimName.includes(kw)));
        if (matched.length > 0) {
            claimsToCheck = matched;
        }
     }
 
-    const employeeClaims = claimsToCheck.filter(c => c.claimant === 'employee' || c.claimant === 'other');
+    const employeeClaims = claimsToCheck.filter(c => {
+      const role = c.claimantRole ?? c.claimant;
+      return role === 'employee' || role === 'employer';
+    });
     if (employeeClaims.length === 0) {
        return 'unclear';
     }
@@ -401,6 +406,13 @@ export class DefenseStrategyAnalyzer {
     let employerPartial = false;
 
     for (const c of employeeClaims) {
+        const role = c.claimantRole ?? c.claimant;
+        if (role === 'employer') {
+            if (c.supportStatus === 'supported') employerWon = true;
+            else if (c.supportStatus === 'not_supported') employerLost = true;
+            else if (c.supportStatus === 'partially_supported') employerPartial = true;
+            continue;
+        }
         if (c.supportStatus === 'supported') {
             employerLost = true;
         } else if (c.supportStatus === 'not_supported') {

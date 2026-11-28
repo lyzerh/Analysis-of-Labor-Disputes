@@ -155,12 +155,25 @@ export const createBrowserXaiSemanticClient = (
               : null,
         });
       }
-      if ((finishReason === 'length' || nativeFinishReason === 'length') && !text) {
-        throw providerError(
-          'xAI semantic output was truncated before JSON content was generated',
-          response.status,
-          'output_truncated',
-        );
+      if (finishReason === 'length' || nativeFinishReason === 'length') {
+        let completeJson = false;
+        if (text) {
+          try {
+            JSON.parse(text);
+            completeJson = true;
+          } catch {
+            completeJson = false;
+          }
+        }
+        if (!completeJson) {
+          throw providerError(
+            text
+              ? 'xAI semantic JSON output was truncated before completion'
+              : 'xAI semantic output was truncated before JSON content was generated',
+            response.status,
+            'output_truncated',
+          );
+        }
       }
       return { text };
     },

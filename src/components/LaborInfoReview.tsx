@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { sanitizeHttpUrl } from '../utils/urlSafety';
 import {
   FileText,
   CheckCircle2,
@@ -592,7 +593,7 @@ export const LaborInfoReview: React.FC<LaborInfoReviewProps> = ({ onDataChanged 
                   <div className="truncate">
                     <strong>{t('dataManagement.reviewPanelUi.copy047')}</strong>
                     <a
-                      href={currentDoc.sourceUrl}
+                      href={sanitizeHttpUrl(currentDoc.sourceUrl) ?? undefined}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-indigo-600 hover:underline inline-flex items-center gap-1"

@@ -202,12 +202,12 @@ describe('Layer 3: Parser -> Builder outcome contract', () => {
 
   it('repairs a reliable supported lower-award amount pair while preserving source data', () => {
     const parsed = parsedResult({
-      employeeParty: '成柏昱',
-      employerParty: '上海景和国际展览有限公司',
+      employeeParty: '成某',
+      employerParty: '甲国际展览有限公司',
       applicantRole: 'employee',
       parties: [
-        { id: 'employee-party', name: '成柏昱', laborRole: 'employee', proceduralRoles: ['plaintiff'] },
-        { id: 'employer-party', name: '上海景和国际展览有限公司', laborRole: 'employer', proceduralRoles: ['defendant'] },
+        { id: 'employee-party', name: '成某', laborRole: 'employee', proceduralRoles: ['plaintiff'] },
+        { id: 'employer-party', name: '甲国际展览有限公司', laborRole: 'employer', proceduralRoles: ['defendant'] },
       ],
       claims: [{
         id: 'cheng-overtime',

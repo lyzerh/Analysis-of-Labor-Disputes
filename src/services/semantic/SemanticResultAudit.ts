@@ -65,6 +65,12 @@ export interface SemanticAuditContext {
    */
   requiredClaimResolutionIds?: readonly string[];
   admissionConfidenceThreshold?: number;
+  /**
+   * When true, every determinate ClaimResolution (outcome !== 'unclear') on a
+   * resolved result must include a non-empty sourceEvidence snippet grounded in
+   * rawText. Enabled automatically for runtime LLM outputs carrying provenance.
+   */
+  requireGroundedEvidence?: boolean;
 }
 
 export interface SemanticLocalAuditResult {
@@ -92,6 +98,7 @@ const auditEvidence = (
   result: SemanticResolutionResult,
   rawText: string,
   reasons: Set<SemanticAuditReasonCode>,
+  requireGroundedEvidence = false,
 ): void => {
   const evidence = [
     ...result.parties.map((item) => item.sourceEvidence),
@@ -105,6 +112,16 @@ const auditEvidence = (
       addReason(reasons, 'source_evidence_not_found');
     }
   });
+
+  if (requireGroundedEvidence && result.status === 'resolved') {
+    const missingGroundedClaimEvidence = result.claimResolutions.some((resolution) => (
+      resolution.outcome !== 'unclear'
+      && (!resolution.sourceEvidence || !evidenceExistsInRawText(rawText, resolution.sourceEvidence.text))
+    ));
+    if (missingGroundedClaimEvidence) {
+      addReason(reasons, 'source_evidence_not_found');
+    }
+  }
 };
 
 /**
@@ -222,7 +239,7 @@ export const auditSemanticResolutionResult = (
   }
 
   if (result.resolverErrorCode) addReason(reasons, 'technical_resolution_failure');
-  auditEvidence(result, context.rawText, reasons);
+  auditEvidence(result, context.rawText, reasons, context.requireGroundedEvidence === true);
 
   const reasonCodes = [...reasons];
   return {

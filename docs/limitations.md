@@ -8,6 +8,10 @@ This document records limitations that are useful for reviewers and maintainers 
 - The current records do not establish overall accuracy, recall, calibration, causal effects, or cross-source generalization.
 - A 5/5 match rate applies only to the five explicit candidates; it is not a system-wide accuracy claim.
 - The rules-only baseline does not measure missed claims, so 12/26 is not complete extraction accuracy.
+- The November 2026 pilot contains 11 judgments and 16 identity-verified claims. It is a small pilot, not a representative sample or a cross-region generalization test.
+- The upstream public corpus can contain source-document contamination, including passages apparently concatenated from different cases. The pilot identified one such example; source integrity cannot be assumed solely because a record is publicly accessible.
+- Negative declaratory requests (for example, an employer asking the court to confirm that it owes no payment) can reverse polarity if procedural claimant role is confused with employee/employer role. Prior-appeal requests and requests withdrawn during proceedings can also create spurious extraction candidates.
+- The pilot's reasoning-model calls took approximately 8–30 seconds per claim in the recorded run. The current workflow is therefore more suitable for small or medium research sets and difficult-case assistance than high-throughput unattended processing.
 
 ## Human review and unresolved cases
 

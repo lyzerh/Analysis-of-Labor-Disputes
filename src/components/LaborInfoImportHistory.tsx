@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { sanitizeHttpUrl } from '../utils/urlSafety';
 import {
   FileText,
   Clock,
@@ -347,13 +348,15 @@ export const LaborInfoImportHistory: React.FC<LaborInfoImportHistoryProps> = ({ 
                       <div className="text-2xs font-semibold text-blue-700 uppercase">{t('dataManagement.importHistoryUi.copy034')}</div>
                       <div className="text-xs font-mono text-blue-900 truncate">{selectedDoc.sourceUrl}</div>
                     </div>
-                    <a
-                      href={selectedDoc.sourceUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-1 text-xs text-blue-600 hover:underline shrink-0 ml-2 font-semibold"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />{t('dataManagement.importHistoryUi.copy035')}{' '}</a>
+                    {sanitizeHttpUrl(selectedDoc.sourceUrl) && (
+                      <a
+                        href={sanitizeHttpUrl(selectedDoc.sourceUrl)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1 text-xs text-blue-600 hover:underline shrink-0 ml-2 font-semibold"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />{t('dataManagement.importHistoryUi.copy035')}{' '}</a>
+                    )}
                   </div>
                 )}
               </div>

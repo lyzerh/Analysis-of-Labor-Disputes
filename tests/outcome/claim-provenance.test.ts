@@ -157,11 +157,11 @@ describe('claim request provenance', () => {
   it('keeps named employee and employer appeal requests as separate identities', () => {
     const parsed = LaborInfoParserAdapter.parseDetailed(raw(
       'appeal-perspectives',
-      '广东粤建工程项目管理有限公司云浮分公司、罗恒平劳动合同纠纷二审。'
-        + '上诉人：广东粤建工程项目管理有限公司云浮分公司。上诉人：罗恒平。被上诉人：广东粤建工程项目管理有限公司云浮分公司。'
-        + '罗恒平在仲裁时提出的请求是加班工资5250元。'
-        + '上诉人罗恒平向本院提起上诉，请求补发加班工资5250元。'
-        + '上诉人广东粤建工程项目管理有限公司云浮分公司向本院提起上诉，请求改判无需支付加班工资。'
+      '甲工程项目管理有限公司分公司、罗某劳动合同纠纷二审。'
+        + '上诉人：甲工程项目管理有限公司分公司。上诉人：罗某。被上诉人：甲工程项目管理有限公司分公司。'
+        + '罗某在仲裁时提出的请求是加班工资5250元。'
+        + '上诉人罗某向本院提起上诉，请求补发加班工资5250元。'
+        + '上诉人甲工程项目管理有限公司分公司向本院提起上诉，请求改判无需支付加班工资。'
         + '判决如下：驳回上诉，维持原判。',
     ));
     const overtimeClaims = parsed.claims.filter((item) => item.claimType === 'overtime_pay');

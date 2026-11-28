@@ -74,6 +74,7 @@ export const LaborAnalyticsTest: React.FC<LaborAnalyticsTestProps> = ({ initialA
     return normalized.cities?.join('、') || t('research.ui.geographicCustomUnselected');
   };
   const [allRecords, setAllRecords] = useState<AnalysisCaseRecord[]>([]);
+  const [eligibleRecords, setEligibleRecords] = useState<AnalysisCaseRecord[]>([]);
   const [report, setReport] = useState<LaborDisputeReport | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [analysisRuns, setAnalysisRuns] = useState<AnalysisRun[]>([]);
@@ -124,8 +125,11 @@ export const LaborAnalyticsTest: React.FC<LaborAnalyticsTestProps> = ({ initialA
           analysisRun?.geographicScope,
         ),
       );
+      const projectedEligible = execution.eligibleRecords ?? [];
+      const projectedById = new Map(projectedEligible.map((item) => [item.caseId, item]));
       setResearchContext(execution.context);
-      setAllRecords(execution.context.records);
+      setEligibleRecords(projectedEligible);
+      setAllRecords(execution.context.records.map((item) => projectedById.get(item.caseId) ?? item));
       setReport(execution.result?.result ?? null);
       setResearchMetadata(execution.result?.metadata ?? null);
       if (!execution.result) setResearchError(t('research.gateBlocked'));
@@ -246,8 +250,10 @@ export const LaborAnalyticsTest: React.FC<LaborAnalyticsTestProps> = ({ initialA
               handleOpenDrilldown(
                 t('research.eligibleCases'),
                 t('research.eligibilityDescription'),
-                filterAnalyticsEligibleRecords(Array.isArray(allRecords) ? allRecords : []).eligibleRecords
-                  .map((r) => r.caseId)
+                (eligibleRecords.length > 0
+                  ? eligibleRecords
+                  : filterAnalyticsEligibleRecords(Array.isArray(allRecords) ? allRecords : []).eligibleRecords
+                ).map((r) => r.caseId)
               )
             }
             className="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-4 shadow-sm hover:shadow transition-all cursor-pointer group"

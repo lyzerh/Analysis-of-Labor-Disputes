@@ -48,7 +48,10 @@ export const browserXaiTranslationClient: TranslationClient = {
     } catch {
       throw new TranslationRequestError('invalid_response');
     }
-    const choice = (payload as { choices?: { message?: { content?: unknown } }[] } | null)?.choices?.[0];
+    const choice = (payload as { choices?: { finish_reason?: unknown; native_finish_reason?: unknown; message?: { content?: unknown } }[] } | null)?.choices?.[0];
+    if (choice?.finish_reason === 'length' || choice?.native_finish_reason === 'length') {
+      throw new TranslationRequestError('invalid_response');
+    }
     const translated = choice?.message?.content;
     if (typeof translated !== 'string' || !translated.trim()) throw new TranslationRequestError('invalid_response');
     return translated;

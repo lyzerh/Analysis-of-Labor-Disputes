@@ -1,25 +1,34 @@
 import type { ClaimSupportStatus } from '../../types';
 
-const AMOUNT_PATTERN = /(?:人民币\s*)?([0-9][0-9,]*(?:\.\d+)?)\s*元/;
+const AMOUNT_PATTERN = /(?:人民币\s*)?([0-9][0-9,]*(?:\.\d+)?)\s*(万)?\s*元/;
+const AMOUNT_GLOBAL_PATTERN = /(?:人民币\s*)?[0-9][0-9,]*(?:\.\d+)?\s*万?\s*元/g;
+const REQUESTED_AMOUNT_PATTERN = /(?:请求|主张|要求)[^。；;]*?(?:人民币\s*)?([0-9][0-9,]*(?:\.\d+)?)\s*(万)?\s*元/;
+const AWARDED_AMOUNT_GLOBAL_PATTERN = /(?:支付|支持|补缴|补发|判付)[^。；;]*?(?:人民币\s*)?([0-9][0-9,]*(?:\.\d+)?)\s*(万)?\s*元/g;
+const AWARDED_NEGATION_PATTERN = /(?:无需|无须|不应|不予|免予|不用|不承担|驳回)/;
+
+const parseMatchedAmount = (rawNumber: string, unit?: string): number | undefined => {
+  const numeric = Number(rawNumber.replace(/,/g, ''));
+  if (!Number.isFinite(numeric)) return undefined;
+  const scaled = unit === '万' ? Math.round(numeric * 10000 * 100) / 100 : numeric;
+  return Number.isFinite(scaled) ? scaled : undefined;
+};
 
 export class AmountResolver {
   public static countAmounts(text: string | undefined): number {
     if (!text) return 0;
-    return (text.match(/(?:人民币\s*)?[0-9][0-9,]*(?:\.\d+)?\s*元/g) || []).length;
+    return (text.match(AMOUNT_GLOBAL_PATTERN) || []).length;
   }
 
   public static extractFirstAmount(text: string): number | undefined {
     const match = text.match(AMOUNT_PATTERN);
     if (!match) return undefined;
-    const amount = Number(match[1].replace(/,/g, ''));
-    return Number.isFinite(amount) ? amount : undefined;
+    return parseMatchedAmount(match[1], match[2]);
   }
 
   public static extractRequestedAmount(text: string): number | undefined {
-    const match = text.match(/(?:请求|主张|要求)[^。；;]*?(?:人民币\s*)?([0-9][0-9,]*(?:\.\d+)?)\s*元/);
+    const match = text.match(REQUESTED_AMOUNT_PATTERN);
     if (!match) return undefined;
-    const amount = Number(match[1].replace(/,/g, ''));
-    return Number.isFinite(amount) ? amount : undefined;
+    return parseMatchedAmount(match[1], match[2]);
   }
 
   public static extractAmountNearAliases(text: string, aliases: string[]): number | undefined {
@@ -36,10 +45,19 @@ export class AmountResolver {
   }
 
   public static extractAwardedAmount(text: string): number | undefined {
-    const match = text.match(/(?:支付|支持|补缴|补发|判付)[^。；;]*?(?:人民币\s*)?([0-9][0-9,]*(?:\.\d+)?)\s*元/);
-    if (!match) return undefined;
-    const amount = Number(match[1].replace(/,/g, ''));
-    return Number.isFinite(amount) ? amount : undefined;
+    for (const match of text.matchAll(AWARDED_AMOUNT_GLOBAL_PATTERN)) {
+      const matchIndex = match.index ?? 0;
+      const clauseStart = Math.max(
+        text.lastIndexOf('。', matchIndex),
+        text.lastIndexOf('；', matchIndex),
+        text.lastIndexOf(';', matchIndex),
+      ) + 1;
+      const prefix = text.slice(clauseStart, matchIndex);
+      if (AWARDED_NEGATION_PATTERN.test(prefix)) continue;
+      const amount = parseMatchedAmount(match[1], match[2]);
+      if (amount !== undefined) return amount;
+    }
+    return undefined;
   }
 
   public static resolveAmountOutcome(

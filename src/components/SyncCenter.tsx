@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { sanitizeHttpUrl } from '../utils/urlSafety';
 import {
   RefreshCw,
   Search,
@@ -686,15 +687,17 @@ export const SyncCenter: React.FC<SyncCenterProps> = ({
                               </>
                             )}
                           </button>
-                          <a
-                            href={task.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="p-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
-                            title="在浏览器新窗口打开"
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
+                          {sanitizeHttpUrl(task.url) && (
+                            <a
+                              href={sanitizeHttpUrl(task.url)!}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="p-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+                              title="在浏览器新窗口打开"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
                           <button
                             onClick={() => handleDeleteTask(task.id)}
                             className="p-1.5 rounded-md hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-colors"

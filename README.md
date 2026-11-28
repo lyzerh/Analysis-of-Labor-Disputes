@@ -65,10 +65,31 @@ The Chinese source remains authoritative. The English reading copy is presentati
 - **Traceability:** raw documents, claim provenance, candidate output, review decisions and frozen analysis inputs are kept distinguishable.
 - **Failure visibility:** technical provider failures are recorded separately from semantic uncertainty.
 - **Translation isolation:** optional AI translation assists reading and never changes the underlying research facts.
+- **Accepted-result persistence:** audit-passed semantic results retain provider/model/prompt provenance and audit context across reloads.
+- **Grounded evidence:** runtime LLM outcomes can be required to include source text that is verifiably present in the judgment.
+- **Reproducible replay:** an AnalysisRun stores a frozen record snapshot so later case-library changes do not silently rewrite its input.
+- **Local server safety:** proxy fetches are restricted to validated HTTPS targets, redirects are checked, and the development server binds to loopback by default.
 
 ## Evaluation
 
 These are **small, differently scoped evaluations**, not a general accuracy estimate. The rules-only sample concerns already extracted, manually annotated substantive claim records. The semantic benchmark concerns identity-verified Gold claims. Their denominators cannot be compared as an improvement percentage.
+
+### v0.6.0 pilot: 11 judgments and 16 verified claims
+
+The November 2026 pilot used 11 public Guangdong labor-dispute judgments (5 first-instance and 6 second-instance) and 16 identity-verified substantive Gold claims. The semantic run used xAI grok-4.20-0309-reasoning, semantic-result-contract-v2, an auto-accept threshold of 0.80, and verbatim evidence grounding. See the [anonymized experiment report](docs/experiments/semantic-resolution-2026-11.md) for sample composition and error analysis.
+
+| Evaluation | Sample | Observed result | Interpretation |
+| --- | --- | --- | --- |
+| Case-level pipeline admission, before targeted fixes | 11 judgments | 3 accepted; 4 needs review; 4 blocked; 0 technical failures | Initial admission distribution for this pilot. |
+| Case-level pipeline admission, after targeted fixes | Same 11 judgments | 7/11 (63.6%) accepted; 4/11 (36.4%) needs review; 0 blocked; 0 technical failures | Targeted fixes removed blocked cases in this fixed sample; this is not a generalization estimate. |
+| Gold extraction labels | 29 extracted records across 11 cases | 16 correct substantive claims; 0 wrong type; 8 spurious; 1 duplicate; 4 procedural items | 16/25 = 64.0% precision among classifiable substantive extraction records. Excluding two source-contamination spurious records gives 16/23 ≈ 69.6%; this is a sensitivity view, not the primary figure. |
+| Rules-only outcomes on verified Gold claims | 16 claims | 7/16 matched | One observed error involved an employer's negative declaratory request being applied to an employee claim. |
+| AI automatic admission | 16 identity-verified claims | 9/16 (56.3%) auto-accepted; 7/16 (43.8%) routed to review | Auto-accept required a definite result, threshold and grounded-evidence audit. |
+| Auto-accepted agreement | 9 auto-accepted claims | 8/9 (88.9%) matched Gold | Selective precision on the auto-accepted subset only. |
+| Raw model outcome match including review-prefilled candidates | 16 claims | 13/16 (81.3%); non-abstaining subset 13/15 (86.7%) | Descriptive candidate agreement, not the admission metric; five of seven review-routed claims had a Gold-matching prefill. |
+| Model execution | 16 eligible claims | 16/16 calls succeeded; 0 technical failures | Operational success, not semantic correctness. |
+
+The single auto-accepted mismatch and one review-stage mismatch were traced in this sample to the same upstream polarity/claimant-binding defect in an employer “no payment required” request. Targeted parser fixes were added after the benchmark and locked by regression tests; these post-benchmark fixes do not retroactively alter the reported run.
 
 | Evaluation | Sample | Observed result | What it means |
 | --- | --- | --- | --- |
@@ -77,7 +98,7 @@ These are **small, differently scoped evaluations**, not a general accuracy esti
 | Definite semantic candidate coverage | Same 8 claims | 5/8 definite; 3/8 unresolved / sent to human review | Coverage of this frozen, identity-verified benchmark sample. |
 | Agreement on definite candidates | 5 definite candidates | 5/5 matched the human Gold labels | Agreement **only on the definite subset**, not overall accuracy. |
 
-The Gold Set contained 10 cases; only eight claims met the benchmark's substantive, determinate and identity-verification criteria. See [limitations](docs/limitations.md) and [case studies](docs/representative-cases.md) for boundaries and difficult examples. Historical experimental runs are documented separately in [the experiment archive](docs/experiments/semantic-resolution-2026-09.md); their figures are not pooled with the eight-claim benchmark.
+An earlier v0.5.0 benchmark record used 10 cases and eight identity-verified claims. It is retained as an earlier, separate run and is not pooled with the v0.6.0 16-claim pilot. Historical diagnostic experiments are documented in [the September archive](docs/experiments/semantic-resolution-2026-09.md); see also [limitations](docs/limitations.md).
 
 ## Representative cases
 
@@ -117,7 +138,7 @@ npm run build
 npm run build:pages
 ```
 
-At the bilingual/translation milestone, the recorded automated run passed **65 test files / 881 tests**, lint and production build. This is an engineering regression result, not a legal-outcome accuracy claim. See the commands above for a fresh run on the current checkout.
+At the v0.6.0 milestone, automated verification passed **71 test files / 920 tests**, plus lint, production build and GitHub Pages build. This is an engineering regression result, not a legal-outcome accuracy claim. See the commands above for a fresh run on the current checkout.
 
 ## Limitations and responsible use
 

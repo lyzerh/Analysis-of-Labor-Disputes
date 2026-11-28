@@ -1,5 +1,6 @@
 import { db } from '../../db';
 import type {
+  AnalysisCaseRecord,
   AnalysisEngineVersions,
   AnalysisMode,
   AnalysisResultSummary,
@@ -331,6 +332,7 @@ export class AnalysisRunService {
   public async markAnalysisRunCompleted(
     id: string,
     resultSummary: AnalysisResultSummary,
+    frozenRecordsSnapshot?: AnalysisCaseRecord[],
   ): Promise<AnalysisRun> {
     const run = await this.requireRun(id);
     if (run.status !== 'running') throw new Error(`AnalysisRun ${id} must be running before completion`);
@@ -339,6 +341,9 @@ export class AnalysisRunService {
       status: 'completed',
       completedAt: this.runtime.now(),
       resultSummary: validateResultSummary(resultSummary, run.inputCaseCount),
+      ...(frozenRecordsSnapshot && frozenRecordsSnapshot.length > 0
+        ? { frozenRecordsSnapshot: JSON.parse(JSON.stringify(frozenRecordsSnapshot)) as AnalysisCaseRecord[] }
+        : {}),
     };
     await this.runStore.save(updated);
     return updated;

@@ -168,17 +168,20 @@ export const resolveUnresolvedSemanticTask = async (
 export const resolveUnresolvedSemanticTaskWithAudit = async (
   task: UnresolvedSemanticTask,
   resolver: SemanticResultResolver,
+  options: { requireGroundedEvidence?: boolean } = {},
 ): Promise<AuditedSemanticResolution> => {
   const result = await resolveUnresolvedSemanticTask(task, resolver);
   const requiredClaimResolutionIds = task.unresolvedTargets
     .filter((target) => target.type === 'claim_resolution' && Boolean(target.id))
     .map((target) => target.id as string);
+  const requireGroundedEvidence = options.requireGroundedEvidence ?? Boolean(result.provenance);
   const audit = auditSemanticResolutionResult(result, {
     rawText: task.rawText,
     knownParties: task.knownParties,
     knownClaims: task.knownClaims,
     knownJudgmentItems: task.knownJudgmentItems,
     requiredClaimResolutionIds,
+    requireGroundedEvidence,
   });
   if (result.resolverErrorDetails) {
     Object.defineProperty(result, 'resolverErrorDetails', {

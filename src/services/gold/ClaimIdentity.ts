@@ -95,10 +95,13 @@ export const findClaimForIdentity = (
   storedHash?: string,
 ): LaborInfoClaimItem | undefined => {
   const byId = claimId ? record.claims?.find((claim) => claim.id === claimId) : undefined;
-  if (byId) return byId;
-  if (!storedHash) return undefined;
+  if (!storedHash) return byId;
+  if (byId && buildClaimIdentity(record, byId).claimIdentityHash === storedHash) {
+    return byId;
+  }
   const matches = (record.claims || []).filter((claim) => buildClaimIdentity(record, claim).claimIdentityHash === storedHash);
-  return matches.length === 1 ? matches[0] : undefined;
+  if (matches.length === 1) return matches[0];
+  return byId;
 };
 
 export const freezeClaimIdentity = (identity: ClaimIdentity, identityStatus: ClaimIdentityStatus = 'verified'): FrozenClaimIdentity => ({

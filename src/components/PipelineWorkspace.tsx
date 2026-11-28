@@ -45,8 +45,10 @@ const technicalFailureLabel = (code: string, t: (key: string) => string): string
   if (code === 'network_error') return t('pipeline.networkError');
   if (code === 'invalid_json') return t('pipeline.invalidJson');
   if (code === 'schema_invalid' || code === 'schema_validation_failed') return t('pipeline.schemaInvalid');
-  if (code === 'contract_validation_failed' || code === 'contract_mismatch') return t('pipeline.contractInvalid');
-  if (/^http_/.test(code) || code === 'provider_http_failure') return t('pipeline.providerError');
+  if (code === 'contract_validation_failed' || code === 'contract_mismatch' || code === 'validation_rejected') return t('pipeline.contractInvalid');
+  if (/^http_/.test(code) || code === 'provider_http_failure' || code === 'provider_error' || code === 'rate_limited' || code === 'output_truncated' || code === 'empty_response') {
+    return t('pipeline.providerError');
+  }
   return t('pipeline.processingError');
 };
 

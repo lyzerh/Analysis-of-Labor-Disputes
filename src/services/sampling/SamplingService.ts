@@ -186,8 +186,12 @@ export function allocateProportional(
   const sorted = validateAllocationInput(strata, sampleSize);
   const populationSize = sorted.reduce((sum, stratum) => sum + stratum.candidateCount, 0);
   const quotas = sorted.map((stratum) => {
-    const exact = (sampleSize * stratum.candidateCount) / populationSize;
-    return { key: stratum.key, allocated: Math.floor(exact), remainder: exact - Math.floor(exact) };
+    const numerator = sampleSize * stratum.candidateCount;
+    return {
+      key: stratum.key,
+      allocated: Math.floor(numerator / populationSize),
+      remainder: numerator % populationSize,
+    };
   });
   let remaining = sampleSize - quotas.reduce((sum, quota) => sum + quota.allocated, 0);
   const remainderOrder = [...quotas].sort((left, right) => (

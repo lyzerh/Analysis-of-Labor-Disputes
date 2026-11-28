@@ -19,6 +19,9 @@ import {
   readSemanticReviewItems,
 } from '../semantic/SemanticReviewStorage';
 import {
+  readAcceptedSemanticEntry,
+} from '../semantic/SemanticAcceptedStorage';
+import {
   mapAnalysisRecordToProcessingStage,
   type ProcessingStage,
 } from '../presentation/PipelineStagePresentation';
@@ -75,7 +78,7 @@ export interface CompetitionValidationSnapshotReviewItem {
   reviewStatus: SemanticReviewItem['status'];
   reviewAction?: string;
   reviewedAt?: string;
-  originalCandidate: SemanticResolutionResult;
+  originalCandidate: SemanticResolutionResult | null;
   finalValue?: SemanticResolutionResult;
   historicalAudit: ValidationSnapshotAudit;
   currentAudit: ValidationSnapshotAudit;
@@ -177,7 +180,9 @@ const semanticFor = (
   item: SemanticReviewItem | undefined,
   record: AnalysisCaseRecord,
 ): ValidationSnapshotCaseSemantic => {
-  const result = item ? currentSemanticReviewResult(item) : undefined;
+  const result = item
+    ? currentSemanticReviewResult(item)
+    : readAcceptedSemanticEntry(record.caseId)?.result;
   const normalizedRecordStatus = record.semanticResolutionStatus as string | undefined;
   const recordStatus = normalizedRecordStatus === 'resolved' || normalizedRecordStatus === 'unresolved'
     ? normalizedRecordStatus
@@ -224,7 +229,17 @@ export function buildCompetitionValidationSnapshot(
   const reviewItems = input.reviewItems ? [...input.reviewItems] : readSemanticReviewItems();
   const records = [...input.records];
   const allRecords = [...(input.allRecords || records)];
-  const recordMap = new Map(allRecords.map((record) => [record.caseId, record]));
+  const recordMap = new Map<string, AnalysisCaseRecord>();
+  allRecords.forEach((record) => {
+    recordMap.set(record.caseId, record);
+    if (record.rawDocumentId) {
+      recordMap.set(record.rawDocumentId, record);
+      const strippedRaw = record.rawDocumentId.replace(/^raw_laborinfo_/, '');
+      if (strippedRaw && !recordMap.has(strippedRaw)) recordMap.set(strippedRaw, record);
+    }
+    const strippedCase = record.caseId.replace(/^case_/, '').replace(/^raw_laborinfo_/, '');
+    if (strippedCase && !recordMap.has(strippedCase)) recordMap.set(strippedCase, record);
+  });
   const exportedCaseIds = new Set(records.map((record) => record.caseId));
   const workflow = stageCounts(records, reviewItems);
   const cases = records.map((record) => {
@@ -262,7 +277,11 @@ export function buildCompetitionValidationSnapshot(
         reviewStatus: item.status,
         ...(item.reviewedResult?.reviewAction ? { reviewAction: item.reviewedResult.reviewAction } : {}),
         ...(item.reviewedAt ? { reviewedAt: item.reviewedAt } : {}),
-        originalCandidate: clone(item.reviewedResult?.originalCandidate || item.semanticResult),
+        originalCandidate: item.candidateStatus === 'no_candidate'
+          ? null
+          : item.reviewedResult?.originalCandidate === null
+            ? null
+            : clone(item.reviewedResult?.originalCandidate || item.semanticResult),
         ...(item.reviewedResult?.finalValue || item.reviewedResult?.reviewedResult
           ? { finalValue: clone(item.reviewedResult.finalValue || item.reviewedResult.reviewedResult) }
           : {}),

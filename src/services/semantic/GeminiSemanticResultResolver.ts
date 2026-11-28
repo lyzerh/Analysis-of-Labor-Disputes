@@ -15,6 +15,7 @@ import {
   buildSemanticResultPrompt,
   SEMANTIC_LLM_TIMEOUT_MS,
   SEMANTIC_MAX_OUTPUT_TOKENS,
+  SEMANTIC_RESULT_PROMPT_VERSION,
   SEMANTIC_RESULT_SYSTEM_INSTRUCTION,
   SEMANTIC_TEMPERATURE,
 } from './SemanticPrompt';
@@ -48,10 +49,13 @@ export interface GeminiSemanticResultClient {
 
 export interface GeminiSemanticResultResolverOptions {
   apiKey: string;
+  provider?: string;
   modelName?: string;
+  promptVersion?: string;
   timeoutMs?: number;
   maxOutputTokens?: number;
   client?: GeminiSemanticResultClient;
+  now?: () => string;
 }
 
 const classifyError = (error: unknown): SemanticResolverErrorCode => {
@@ -72,9 +76,12 @@ const classifyError = (error: unknown): SemanticResolverErrorCode => {
 /** Gemini adapter for the formal SemanticResolutionResult contract. */
 export class GeminiSemanticResultResolver implements SemanticResultResolver {
   private readonly client: GeminiSemanticResultClient;
+  private readonly provider: string;
   private readonly modelName: string;
+  private readonly promptVersion: string;
   private readonly timeoutMs: number;
   private readonly maxOutputTokens: number;
+  private readonly now: () => string;
 
   constructor(options: GeminiSemanticResultResolverOptions) {
     if (!options.apiKey && !options.client) {
@@ -84,9 +91,12 @@ export class GeminiSemanticResultResolver implements SemanticResultResolver {
       throw new Error('Gemini semantic client is not configured');
     }
     this.client = options.client;
+    this.provider = options.provider ?? 'gemini';
     this.modelName = options.modelName ?? DEFAULT_SEMANTIC_MODEL;
+    this.promptVersion = options.promptVersion ?? SEMANTIC_RESULT_PROMPT_VERSION;
     this.timeoutMs = options.timeoutMs ?? SEMANTIC_LLM_TIMEOUT_MS;
     this.maxOutputTokens = options.maxOutputTokens ?? SEMANTIC_MAX_OUTPUT_TOKENS;
+    this.now = options.now ?? (() => new Date().toISOString());
   }
 
   public async resolve(task: UnresolvedSemanticTask): Promise<SemanticResolutionResult> {
@@ -167,7 +177,23 @@ export class GeminiSemanticResultResolver implements SemanticResultResolver {
       }
 
       try {
-        const result = parseSemanticResolutionResult(raw);
+        const parsed = parseSemanticResolutionResult(raw, { strictProviderResponse: true });
+        // Support slim LLM outputs where unmodified known task facts are omitted
+        // as empty arrays [], hydrating them locally from the authoritative task.
+        const result: SemanticResolutionResult = {
+          ...parsed,
+          parties: parsed.parties.length > 0 ? parsed.parties : (task.knownParties ?? []),
+          claims: parsed.claims.length > 0
+            ? parsed.claims
+            : (task.knownClaims ?? []).map(({ claimLabel: _claimLabel, ...claim }) => claim),
+          judgmentItems: parsed.judgmentItems.length > 0 ? parsed.judgmentItems : (task.knownJudgmentItems ?? []),
+          provenance: {
+            provider: this.provider,
+            model: this.modelName,
+            promptVersion: this.promptVersion,
+            resolvedAt: this.now(),
+          },
+        };
         traceSemantic('schemaValidation', {
           caseId: task.caseId,
           passed: true,

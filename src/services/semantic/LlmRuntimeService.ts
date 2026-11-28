@@ -1,4 +1,5 @@
 import type { AnalysisCaseRecord, RawDocument } from '../../types';
+import { LaborInfoParserAdapter } from '../parser/LaborInfoParserAdapter';
 import { createBrowserXaiSemanticClient } from './BrowserXaiSemanticClient';
 import { GeminiSemanticResultResolver } from './GeminiSemanticResultResolver';
 import { readLlmRuntimeSettings, isLlmAvailable, type LlmRuntimeSettings } from './LlmRuntimeSettings';
@@ -21,10 +22,23 @@ import type {
   SemanticTaskClaim,
   UnresolvedSemanticTask,
 } from './SemanticResult';
-import { SEMANTIC_LLM_MODEL, SEMANTIC_LLM_TIMEOUT_MS, SEMANTIC_MAX_OUTPUT_TOKENS } from './SemanticPrompt';
+import {
+  SEMANTIC_LLM_MODEL,
+  SEMANTIC_LLM_PROVIDER,
+  SEMANTIC_LLM_TIMEOUT_MS,
+  SEMANTIC_MAX_OUTPUT_TOKENS,
+  SEMANTIC_RESULT_PROMPT_VERSION,
+} from './SemanticPrompt';
+import {
+  saveAcceptedSemanticEntry,
+  type AcceptedSemanticEntry,
+} from './SemanticAcceptedStorage';
+import type { SemanticLocalAuditResult } from './SemanticResultAudit';
+import type { SemanticResolutionResult } from './SemanticResult';
 import { executableUnresolvedReferences, hasExecutableSemanticTask } from './SemanticTaskEligibility';
 import { traceSemantic } from './SemanticTracing';
 import { TECHNICAL_RESOLVER_ERROR_CODES } from './SemanticWorkflowState';
+import { buildClaimIdentity } from '../gold/ClaimIdentity';
 
 export type SingleCaseSemanticRunStatus = 'safe' | 'review' | 'technical_failure' | 'awaiting_llm' | 'blocked';
 
@@ -34,6 +48,8 @@ export interface SingleCaseSemanticRunResult {
   auditReasonCodes?: string[];
   technicalFailure?: SemanticTechnicalFailure;
   reviewItem?: SemanticReviewItem;
+  semanticResult?: SemanticResolutionResult;
+  audit?: SemanticLocalAuditResult;
 }
 
 /**
@@ -52,7 +68,9 @@ export const resolveSemanticTaskForBenchmark = async (
   }
   const resolver = new GeminiSemanticResultResolver({
     apiKey: settings.apiKey!,
+    provider: SEMANTIC_LLM_PROVIDER,
     modelName: SEMANTIC_LLM_MODEL,
+    promptVersion: SEMANTIC_RESULT_PROMPT_VERSION,
     timeoutMs: SEMANTIC_LLM_TIMEOUT_MS,
     maxOutputTokens: SEMANTIC_MAX_OUTPUT_TOKENS,
     client: createBrowserXaiSemanticClient(settings.apiKey),
@@ -84,7 +102,29 @@ export const applySingleCaseSemanticRunState = (
       semanticResolutionErrorCode: undefined,
     };
   }
+  if (result.status === 'safe') {
+    return {
+      ...record,
+      semanticResolutionStatus: 'resolved',
+      semanticResolutionErrorCode: undefined,
+    };
+  }
   return record;
+};
+
+/** Rehydrates a persisted audit-passing LLM semantic result for a freshly loaded case list. */
+export const applyPersistedAcceptedSemanticState = (
+  record: AnalysisCaseRecord,
+  entry: AcceptedSemanticEntry,
+): AnalysisCaseRecord => {
+  if (entry.audit.decision !== 'pass' || record.semanticResolutionStatus === 'needs_review') {
+    return record;
+  }
+  return {
+    ...record,
+    semanticResolutionStatus: 'resolved',
+    semanticResolutionErrorCode: undefined,
+  };
 };
 
 /** Rehydrates a persisted technical failure for a freshly loaded case list. */
@@ -117,26 +157,118 @@ const partyIdForClaim = (
     .map((party) => party.id);
 };
 
-const collectKnownJudgmentItems = (record: AnalysisCaseRecord): SemanticJudgmentItem[] => {
-  const candidates = [
-    ...(record.judgmentItems ?? []).map((item, itemIndex) => ({ item, id: item.id || `judgment-case-${itemIndex + 1}` })),
-    ...record.claims.flatMap((claim, claimIndex) =>
-      (claim.judgmentItems || []).map((item, itemIndex) => ({
-        item,
-        id: item.id || `judgment-claim-${claimIndex + 1}-${itemIndex + 1}`,
-      }))
-    ),
-  ];
-  const seen = new Set<string>();
-  return candidates.flatMap(({ item, id }) => {
-    if (seen.has(id)) return [];
-    seen.add(id);
-    return [{
+const normalizeDispositionText = (text: string): string => text.replace(/\s+/g, '').replace(/[。；;，,]+$/g, '');
+
+const collectKnownJudgmentItems = (
+  record: AnalysisCaseRecord,
+  judgmentDispositionText?: string,
+): SemanticJudgmentItem[] => {
+  const caseItems = (record.judgmentItems && record.judgmentItems.length > 0)
+    ? record.judgmentItems
+    : (judgmentDispositionText ? LaborInfoParserAdapter.extractCaseDispositionItems(judgmentDispositionText) : []);
+
+  const result: SemanticJudgmentItem[] = [];
+  const seenIds = new Set<string>();
+  const seenTexts: string[] = [];
+  let nextNeutralIndex = 1;
+
+  const nextNeutralId = (): string => {
+    while (seenIds.has(`disp_${nextNeutralIndex}`)) {
+      nextNeutralIndex += 1;
+    }
+    const id = `disp_${nextNeutralIndex}`;
+    nextNeutralIndex += 1;
+    return id;
+  };
+
+  const nonDispositiveBoilerplate = /加倍支付迟延履行期间的债务利息|^(?:如(?:当事人)?未按本判决|如果(?:当事人)?未按本判决|如不服本判决|如不服本裁决|本判决为终审判决|本裁定为终审裁定|(?:本案|一审|二审|两宗案件)?[^。；\n]{0,16}(?:案件受理费|二审受理费|一审受理费|受理费|诉讼费|保全费|公告费))/;
+
+  const pushCandidate = (
+    item: { id?: string; sourceText: string; awardedAmount?: number },
+    allowSubstringDedup: boolean,
+  ): void => {
+    const trimmed = (item.sourceText || '').trim();
+    if (!trimmed || nonDispositiveBoilerplate.test(trimmed)) return;
+    const explicitId = item.id?.trim();
+    if (explicitId && seenIds.has(explicitId)) return;
+
+    const normalized = normalizeDispositionText(trimmed);
+    if (!explicitId && normalized) {
+      if (seenTexts.some((existing) => existing === normalized || (allowSubstringDedup && existing.includes(normalized)))) {
+        return;
+      }
+    }
+
+    const id = explicitId || nextNeutralId();
+    seenIds.add(id);
+    if (normalized) seenTexts.push(normalized);
+    result.push({
       id,
-      text: item.sourceText,
+      text: trimmed,
       ...(item.awardedAmount !== undefined ? { awardedAmount: item.awardedAmount, currency: 'CNY' as const } : {}),
-    }];
+    });
+  };
+
+  // 1. Neutral case-level disposition items first (includes global/residual dismissals & appeal rulings).
+  caseItems.forEach((item) => pushCandidate(item, false));
+
+  // 2. Fold in any additional claim-attached items without leaking claim-index IDs.
+  record.claims.forEach((claim) => {
+    (claim.judgmentItems || []).forEach((item) => pushCandidate(item, true));
   });
+
+  return result;
+};
+
+const extractPartyHeaderSnippet = (rawDocument: RawDocument): string => {
+  const dsr = rawDocument.sourceMetadata?.dsr;
+  if (typeof dsr === 'string' && dsr.trim()) {
+    return dsr.trim().slice(0, 800);
+  }
+  const rawText = (rawDocument.rawText || '').trim();
+  if (!rawText) return '';
+  const bodyBoundary = rawText.search(/(?:经审理查明|本院经审理查明|本院认为|法院认为|仲裁庭认为|判决如下|裁决如下)/);
+  if (bodyBoundary > 0) {
+    return rawText.slice(0, Math.min(bodyBoundary, 800)).trim();
+  }
+  return rawText.slice(0, 600).trim();
+};
+
+const buildFocusedSemanticContext = (
+  record: AnalysisCaseRecord,
+  rawDocument: RawDocument,
+  judgmentDispositionText?: string,
+  judgmentReasoningText?: string,
+): string => {
+  const sections: string[] = [];
+  const partySnippet = extractPartyHeaderSnippet(rawDocument);
+  if (partySnippet) {
+    sections.push(`【当事人与诉辩概要】\n${partySnippet}`);
+  }
+
+  const claimTexts = [...new Set(
+    record.claims
+      .map((claim) => (claim.sourceText || '').trim())
+      .filter((text) => text.length > 0 && (!partySnippet || !partySnippet.includes(text))),
+  )];
+  if (claimTexts.length > 0) {
+    sections.push(`【诉求原文】\n${claimTexts.join('\n').slice(0, 2_000)}`);
+  }
+
+  const reasoning = (judgmentReasoningText || record.courtReasoning || '').trim();
+  if (reasoning) {
+    sections.push(`【裁判理由】\n${reasoning.slice(0, 3_000)}`);
+  }
+
+  const disposition = (judgmentDispositionText || '').trim();
+  if (disposition) {
+    sections.push(`【裁判主文】\n${disposition.slice(0, 2_000)}`);
+  }
+
+  if (sections.length > 0) {
+    return sections.join('\n\n');
+  }
+  return (rawDocument.rawText || '').trim().slice(0, 4_000);
 };
 
 export const buildSemanticTask = (record: AnalysisCaseRecord, rawDocument: RawDocument): UnresolvedSemanticTask => {
@@ -157,7 +289,13 @@ export const buildSemanticTask = (record: AnalysisCaseRecord, rawDocument: RawDo
     claimText: claim.sourceText || '',
     ...(claim.requestedAmount !== undefined ? { requestedAmount: claim.requestedAmount, currency: 'CNY' as const } : {}),
   }));
-  const judgmentItems = collectKnownJudgmentItems(record);
+  const judgmentDispositionText = record.judgmentDispositionText
+    ?? rawDocument.judgmentDispositionText
+    ?? (typeof rawDocument.sourceMetadata?.cpjg === 'string' ? rawDocument.sourceMetadata.cpjg : undefined);
+  const judgmentReasoningText = record.judgmentReasoningText
+    ?? rawDocument.judgmentReasoningText
+    ?? (typeof rawDocument.sourceMetadata?.fxgc === 'string' ? rawDocument.sourceMetadata.fxgc : undefined);
+  const judgmentItems = collectKnownJudgmentItems(record, judgmentDispositionText);
   const unresolvedTargets = [...new Set(executableUnresolvedReferences(record)
     .flatMap((reference) => reference.referencedClaimIds
       .filter((claimId): claimId is string => typeof claimId === 'string' && claimId.trim().length > 0)))]
@@ -167,19 +305,19 @@ export const buildSemanticTask = (record: AnalysisCaseRecord, rawDocument: RawDo
       reasonCode: 'claim_judgment_match_unclear' as const,
     }));
 
-  const judgmentDispositionText = record.judgmentDispositionText
-    ?? rawDocument.judgmentDispositionText
-    ?? (typeof rawDocument.sourceMetadata?.cpjg === 'string' ? rawDocument.sourceMetadata.cpjg : undefined);
-  const judgmentReasoningText = record.judgmentReasoningText
-    ?? rawDocument.judgmentReasoningText
-    ?? (typeof rawDocument.sourceMetadata?.fxgc === 'string' ? rawDocument.sourceMetadata.fxgc : undefined);
+  const focusedContext = buildFocusedSemanticContext(
+    record,
+    rawDocument,
+    judgmentDispositionText,
+    judgmentReasoningText,
+  );
 
   return {
     status: 'unresolved',
     caseId: record.caseId,
     reasonCodes: ['claim_judgment_match_unclear'],
     rawText: rawDocument.rawText,
-    context: record.courtReasoning || rawDocument.rawText,
+    context: focusedContext,
     knownParties: parties,
     knownClaims: claims,
     knownJudgmentItems: judgmentItems,
@@ -232,7 +370,9 @@ export const runSingleCaseSemanticAnalysis = async (
   });
   const resolver = new GeminiSemanticResultResolver({
     apiKey: settings.apiKey,
+    provider: SEMANTIC_LLM_PROVIDER,
     modelName: SEMANTIC_LLM_MODEL,
+    promptVersion: SEMANTIC_RESULT_PROMPT_VERSION,
     timeoutMs: SEMANTIC_LLM_TIMEOUT_MS,
     maxOutputTokens: SEMANTIC_MAX_OUTPUT_TOKENS,
     client: createBrowserXaiSemanticClient(settings.apiKey, { caseId: record.caseId }),
@@ -265,7 +405,27 @@ export const runSingleCaseSemanticAnalysis = async (
     };
   }
 
+  const auditContext = {
+    rawText: task.rawText,
+    ...(task.knownParties ? { knownParties: task.knownParties } : {}),
+    ...(task.knownClaims ? { knownClaims: task.knownClaims } : {}),
+    ...(task.knownJudgmentItems ? { knownJudgmentItems: task.knownJudgmentItems } : {}),
+    requiredClaimResolutionIds: task.unresolvedTargets
+      .filter((target) => target.type === 'claim_resolution' && Boolean(target.id))
+      .map((target) => target.id as string),
+  };
+
   if (audited.audit.decision === 'pass') {
+    saveAcceptedSemanticEntry({
+      caseId: record.caseId,
+      result: audited.result,
+      audit: audited.audit,
+      auditContext: { ...auditContext, requireGroundedEvidence: true },
+      provider: audited.result.provenance?.provider ?? SEMANTIC_LLM_PROVIDER,
+      model: audited.result.provenance?.model ?? SEMANTIC_LLM_MODEL,
+      promptVersion: audited.result.provenance?.promptVersion ?? SEMANTIC_RESULT_PROMPT_VERSION,
+      acceptedAt: audited.result.provenance?.resolvedAt ?? new Date().toISOString(),
+    });
     traceSemantic('finalRouting', {
       caseId: record.caseId,
       status: 'safe',
@@ -274,10 +434,18 @@ export const runSingleCaseSemanticAnalysis = async (
     });
     return {
       status: 'safe',
-      message: '单案例语义解析通过 Strict Schema 与 Minimal Audit，可安全进入语义准入。',
+      message: '单案例语义解析通过 Strict Schema 与 Minimal Audit，已保存并可安全进入语义准入。',
       auditReasonCodes: [],
+      semanticResult: audited.result,
+      audit: audited.audit,
     };
   }
+
+  const claimIdentityHashes: Record<string, string> = {};
+  record.claims.forEach((claim, index) => {
+    const id = claimIdOf(claim, index);
+    claimIdentityHashes[id] = buildClaimIdentity(record, claim).claimIdentityHash;
+  });
 
   const reviewItem = createSemanticReviewItemFromAudit({
     caseId: record.caseId,
@@ -286,17 +454,11 @@ export const runSingleCaseSemanticAnalysis = async (
     date: record.date,
     result: audited.result,
     audit: audited.audit,
-    auditContext: {
-      rawText: task.rawText,
-      ...(task.knownParties ? { knownParties: task.knownParties } : {}),
-      ...(task.knownClaims ? { knownClaims: task.knownClaims } : {}),
-      ...(task.knownJudgmentItems ? { knownJudgmentItems: task.knownJudgmentItems } : {}),
-      requiredClaimResolutionIds: task.unresolvedTargets
-        .filter((target) => target.type === 'claim_resolution' && Boolean(target.id))
-        .map((target) => target.id as string),
-    },
+    auditContext,
     unresolvedTargets: task.unresolvedTargets,
     context: rawDocument.rawText.slice(0, 8_000),
+    claimIdentityHashes,
+    sourceContentHash: rawDocument.contentHash,
     createdAt: new Date().toISOString(),
   });
   if (reviewItem) enqueueSemanticReviewItem(reviewItem);

@@ -209,7 +209,10 @@ export class LaborDisputeAnalyticsEngine {
     typeSet.forEach((typeKey) => {
       const matchedRecords = records.filter((r) => {
         if (!r.disputeType || !Array.isArray(r.disputeType)) return false;
-        return r.disputeType.some((dt) => dt.includes(typeKey) || typeKey.includes(dt));
+        return r.disputeType.some((dt) => {
+          const normalized = dt?.trim();
+          return Boolean(normalized) && (normalized.includes(typeKey) || typeKey.includes(normalized));
+        });
       });
 
       if (matchedRecords.length === 0) return;
@@ -279,7 +282,7 @@ export class LaborDisputeAnalyticsEngine {
       records.forEach((r) => {
         if (!r.employerDefenses || !Array.isArray(r.employerDefenses)) return;
         const matchingDefenses = r.employerDefenses.filter((d) => {
-          return d.defenseType.includes(defenseKey) || defenseKey.includes(d.defenseType);
+          const normalized = d.defenseType?.trim(); return Boolean(normalized) && (normalized.includes(defenseKey) || defenseKey.includes(normalized));
         });
 
         if (matchingDefenses.length > 0) {
@@ -357,7 +360,8 @@ export class LaborDisputeAnalyticsEngine {
         if (!r.evidence || !Array.isArray(r.evidence)) return;
         const matchingEvs = r.evidence.filter((ev) => {
           if (!isEmployerProvidedEvidence(ev)) return false;
-          return ev.name.includes(evKey) || evKey.includes(ev.name);
+          const normalized = ev.name?.trim();
+          return Boolean(normalized) && (normalized.includes(evKey) || evKey.includes(normalized));
         });
 
         if (matchingEvs.length > 0) {
@@ -429,8 +433,9 @@ export class LaborDisputeAnalyticsEngine {
       const hasSubstantiveClaims = claims.some((claim) => claim.claimType !== 'procedural_appeal');
       const relevantClaims = claims.filter(c => {
         if (c.claimType === 'procedural_appeal') return false;
-        if (c.claimant !== role) return false;
-        const cName = c.claimName || '';
+        if ((c.claimantRole ?? c.claimant) !== role) return false;
+        const cName = (c.claimName || '').trim();
+        if (!cName) return false;
         // 映射逻辑
         if (disputeType === '违法解除赔偿金' && cName.includes('违法解除')) return true;
         if (disputeType === '劳动合同解除' && (cName.includes('解除') || cName.includes('赔偿金'))) return true;

@@ -266,7 +266,10 @@ export function buildGoldMetrics(records: AnalysisCaseRecord[], annotations: Gol
   // Extraction-quality metrics are part of the substantive Gold metrics.  A
   // procedural claim can still carry an extraction annotation for auditability,
   // but it must not change entity-claim extraction accuracy or its rates.
-  const extractionLabeled = annotations.flatMap((item) => item.claimAnnotations.filter((claim) => claim.claimExtractionStatus && scopeFor(item.caseId, claim.claimId) === 'substantive' && getGoldClaimIdentityStatusForRecord(recordsByCase.get(item.caseId), claim) === 'verified'));
+  // Note: extraction-invalid labels (wrong_type, spurious, duplicate) cannot be
+  // identity-verified by design, so extractionLabeled must not filter by verified
+  // identity status (outcome accuracy remains strictly gated on verified identity).
+  const extractionLabeled = annotations.flatMap((item) => item.claimAnnotations.filter((claim) => claim.claimExtractionStatus && scopeFor(item.caseId, claim.claimId) === 'substantive'));
   const extractionDeterminate = extractionLabeled.filter((item) => item.claimExtractionStatus !== 'uncertain');
   const validClaims = gold.filter((item) => item.claimExtractionStatus === 'correct');
   const determinate = validClaims.filter((item) => item.goldOutcome !== 'unclear');

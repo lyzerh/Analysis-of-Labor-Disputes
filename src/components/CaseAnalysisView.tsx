@@ -19,7 +19,15 @@ import { createCaseAnalysisScopeNotice, createCaseListScopeLabel } from '../serv
 import { PipelineWorkspace } from './PipelineWorkspace';
 import { CollapsibleText } from './CollapsibleText';
 import { cleanPipelineDiagnosticMessage } from '../services/presentation/PipelineStagePresentation';
-import { applyPersistedSemanticTechnicalFailure, applySingleCaseSemanticRunState, buildSemanticTask, runSingleCaseSemanticAnalysis, type SingleCaseSemanticRunResult } from '../services/semantic/LlmRuntimeService';
+import {
+  applyPersistedAcceptedSemanticState,
+  applyPersistedSemanticTechnicalFailure,
+  applySingleCaseSemanticRunState,
+  buildSemanticTask,
+  runSingleCaseSemanticAnalysis,
+  type SingleCaseSemanticRunResult,
+} from '../services/semantic/LlmRuntimeService';
+import { readAcceptedSemanticEntries } from '../services/semantic/SemanticAcceptedStorage';
 import { readSemanticReviewItems } from '../services/semantic/SemanticReviewStorage';
 import {
   createTechnicalManualReviewItem,
@@ -42,14 +50,19 @@ type CaseAnalysisSubview = 'browse' | 'pipeline';
 const researchAnalysisService = new ResearchAnalysisService();
 
 const rehydrateTechnicalFailureStates = (nextRecords: AnalysisCaseRecord[]): AnalysisCaseRecord[] => {
+  const acceptedByCaseId = new Map(
+    readAcceptedSemanticEntries().map((entry) => [entry.caseId, entry]),
+  );
   const latestByCaseId = new Map<string, ReturnType<typeof latestSemanticTechnicalFailure>>();
   readSemanticTechnicalFailures().forEach((failure) => {
     const previous = latestByCaseId.get(failure.caseId);
     if (!previous || previous.timestamp.localeCompare(failure.timestamp) <= 0) latestByCaseId.set(failure.caseId, failure);
   });
   return nextRecords.map((record) => {
+    const accepted = acceptedByCaseId.get(record.caseId);
+    const withAccepted = accepted ? applyPersistedAcceptedSemanticState(record, accepted) : record;
     const failure = latestByCaseId.get(record.caseId);
-    return failure ? applyPersistedSemanticTechnicalFailure(record, failure) : record;
+    return failure ? applyPersistedSemanticTechnicalFailure(withAccepted, failure) : withAccepted;
   });
 };
 
