@@ -10,7 +10,6 @@ export default tseslint.config(
       'dist-pages/**',
       'node_modules/**',
       'coverage/**',
-      'scripts/archive/**',
       'competition-materials/**',
       'presentation/**',
       'reports/**',

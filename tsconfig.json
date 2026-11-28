@@ -25,6 +25,7 @@
     "noEmit": true
   },
   "exclude": [
-    "scripts/archive"
+    "dist",
+    "dist-pages"
   ]
 }

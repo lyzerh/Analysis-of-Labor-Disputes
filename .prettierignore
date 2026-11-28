@@ -9,4 +9,4 @@ competition-materials
 .chart-data-*
 *.docx
 *.pdf
-CODEX_GITHUB_RELEASE_HANDOFF.md
+CODEX_GITHUB_RELEASE_HANDOFF*.md
