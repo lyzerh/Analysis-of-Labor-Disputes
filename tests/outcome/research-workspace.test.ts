@@ -436,7 +436,7 @@ describe('Research Workspace UI contract', () => {
 
   it('makes local records the ordinary create path and isolates remote enumeration behind an advanced entry', () => {
     expect(workspaceSource).toContain("t('finalUi.researchWorkspace.copy015')");
-    expect(workspaceSource).toMatch(/workspaceService\.createSnapshot\(\{ caseLevels:/);
+    expect(workspaceSource).toMatch(/workspaceService\.createSnapshot\(\{\s*caseLevels:/);
     expect(workspaceSource).toContain("t('finalUi.researchWorkspace.copy018')");
     expect(workspaceSource).toMatch(/workspaceService\.createRemoteSnapshot/);
   });

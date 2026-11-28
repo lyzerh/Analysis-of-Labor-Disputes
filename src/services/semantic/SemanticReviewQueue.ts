@@ -322,7 +322,10 @@ export function createTechnicalManualReviewItem(input: {
   };
 }
 
-function updateParty(party: SemanticParty, correction: SemanticReviewCorrection['partyRoles'][string]): SemanticParty {
+function updateParty(
+  party: SemanticParty,
+  correction: NonNullable<SemanticReviewCorrection['partyRoles']>[string],
+): SemanticParty {
   return {
     ...party,
     ...(correction.laborRole ? { laborRole: correction.laborRole } : {}),
@@ -330,7 +333,10 @@ function updateParty(party: SemanticParty, correction: SemanticReviewCorrection[
   };
 }
 
-function updateClaim(claim: SemanticClaim, correction: SemanticReviewCorrection['claimOwners'][string]): SemanticClaim {
+function updateClaim(
+  claim: SemanticClaim,
+  correction: NonNullable<SemanticReviewCorrection['claimOwners']>[string],
+): SemanticClaim {
   return {
     ...claim,
     ...(correction.claimantPartyIds ? { claimantPartyIds: [...correction.claimantPartyIds] } : {}),
@@ -340,7 +346,7 @@ function updateClaim(claim: SemanticClaim, correction: SemanticReviewCorrection[
 
 function updateResolution(
   resolution: ClaimResolution,
-  correction: SemanticReviewCorrection['claimOutcomes'][string],
+  correction: NonNullable<SemanticReviewCorrection['claimOutcomes']>[string],
 ): ClaimResolution {
   return {
     ...resolution,

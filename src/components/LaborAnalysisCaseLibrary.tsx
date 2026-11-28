@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Search, MapPin, Calendar, FileText, Briefcase, X, Eye, ExternalLink, RefreshCw, XCircle, Scale } from 'lucide-react';
+import { Search, Briefcase, RefreshCw, XCircle, Scale } from 'lucide-react';
 import { AnalysisCaseRecord } from '../types';
 import { LaborAnalysisPipeline } from '../services/data/LaborAnalysisPipeline';
 import { DataService } from '../services/data/dataService';
@@ -18,6 +18,7 @@ export const LaborAnalysisCaseLibrary: React.FC<{ onNavigateToCrawler?: () => vo
   const [pipelineStats, setPipelineStats] = useState({
     rawCount: 0,
     structuredCount: 0,
+    qualifiedCount: 0,
     pendingCount: 0,
     failedCount: 0,
   });
@@ -172,7 +173,7 @@ export const LaborAnalysisCaseLibrary: React.FC<{ onNavigateToCrawler?: () => vo
           </select>
           <select value={yearFilter} onChange={e => setYearFilter(e.target.value)} className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
             <option value="all">{t('finalUi.library.allYears')}</option>
-            {availableYears.map(y => <option key={y} value={y}>{t('finalUi.library.year', { year: y })}</option>)}
+            {availableYears.filter((y): y is number => y !== null).map(y => <option key={y} value={y}>{t('finalUi.library.year', { year: y })}</option>)}
           </select>
           <select value={levelFilter} onChange={e => setLevelFilter(e.target.value)} className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
             <option value="all">{t('finalUi.library.allLevels')}</option>
@@ -209,7 +210,7 @@ export const LaborAnalysisCaseLibrary: React.FC<{ onNavigateToCrawler?: () => vo
                   <tr key={r.caseId} className="hover:bg-slate-50 transition-colors">
                     <td className="px-4 py-3 max-w-[200px] truncate font-medium text-slate-900" title={r.title}>{r.title || '-'}</td>
                     <td className="px-4 py-3 whitespace-nowrap font-mono text-slate-500">{formatCaseNumber(r.caseNumber)}</td>
-                    <td className="px-4 py-3 max-w-[150px] truncate text-slate-700">{r.court || r.arbitrationCommittee || '-'}</td>
+                    <td className="px-4 py-3 max-w-[150px] truncate text-slate-700">{r.court || '-'}</td>
                     <td className="px-4 py-3 whitespace-nowrap text-slate-700">{r.city || '-'}</td>
                     <td className="px-4 py-3 whitespace-nowrap text-slate-700">{formatCaseDate(r.date)}</td>
                     <td className="px-4 py-3 max-w-[150px] truncate text-slate-700">
@@ -259,7 +260,7 @@ export const LaborAnalysisCaseLibrary: React.FC<{ onNavigateToCrawler?: () => vo
                     </h4>
                     <div className="grid grid-cols-2 md:grid-cols-3 gap-y-3 gap-x-4 text-xs">
                       <div><span className="text-slate-500">{t('finalUi.libraryDetail.caseNumberLabel')}</span><span className="font-semibold">{formatCaseNumber(selectedRecord.caseNumber)}</span></div>
-                      <div><span className="text-slate-500">{t('finalUi.libraryDetail.courtLabel')}</span><span className="font-semibold">{selectedRecord.court || selectedRecord.arbitrationCommittee || '-'}</span></div>
+                      <div><span className="text-slate-500">{t('finalUi.libraryDetail.courtLabel')}</span><span className="font-semibold">{selectedRecord.court || '-'}</span></div>
                       <div><span className="text-slate-500">{t('finalUi.libraryDetail.cityLabel')}</span><span className="font-semibold">{selectedRecord.city || '-'}</span></div>
                       <div><span className="text-slate-500">{t('finalUi.libraryDetail.decisionDateLabel')}</span><span className="font-semibold">{formatCaseDate(selectedRecord.date)}</span></div>
                       <div><span className="text-slate-500">{t('finalUi.libraryDetail.levelLabel')}</span><span className="font-semibold">{getCaseLevelLabel(selectedRecord.caseLevel, t)}</span></div>
@@ -287,12 +288,6 @@ export const LaborAnalysisCaseLibrary: React.FC<{ onNavigateToCrawler?: () => vo
                       <div className="flex"><span className="text-slate-500 w-24 shrink-0">{t('finalUi.libraryDetail.employeeOutcome')}</span><span className={`font-bold ${selectedOutcomePresentations.employee.textClassName}`}>{getOutcomeLabel(selectedRecord.employeeOutcome, t)}</span></div>
                       <div className="flex"><span className="text-slate-500 w-24 shrink-0">{t('finalUi.libraryDetail.employerOutcome')}</span><span className={`font-bold ${selectedOutcomePresentations.employer.textClassName}`}>{getOutcomeLabel(selectedRecord.employerOutcome, t)}</span></div>
                       <div className="flex"><span className="text-slate-500 w-24 shrink-0">{t('finalUi.libraryDetail.mainDispute')}</span><span>{Array.isArray(selectedRecord.disputeType) ? selectedRecord.disputeType.map((value) => getDisputeTypeLabel(value, t)).join('、') : (selectedRecord.disputeType || '-')}</span></div>
-                      {selectedRecord.legalOutcomeSummary && (
-                        <div className="flex mt-2 pt-2 border-t border-purple-200/50">
-                          <span className="text-slate-500 w-24 shrink-0">{t('finalUi.libraryDetail.keyPoints')}</span>
-                          <span className="leading-relaxed bg-white/60 p-2 rounded">{selectedRecord.legalOutcomeSummary}</span>
-                        </div>
-                      )}
                     </div>
                   </div>}
 
@@ -308,7 +303,7 @@ export const LaborAnalysisCaseLibrary: React.FC<{ onNavigateToCrawler?: () => vo
                             return (
                               <div key={i} className="bg-slate-50 p-2 rounded text-xs text-slate-700 border border-slate-200 flex justify-between gap-2">
                                 <span>
-                                  <span className="block">{getClaimTypeLabel(c.claimName || (c as any).text || '-', t)}</span>
+                                  <span className="block">{getClaimTypeLabel(c.claimName || (c as typeof c & { text?: string }).text || '-', t)}</span>
                                   <span className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
                                     <span>{t('finalUi.libraryDetail.claimant', { name: ownership.claimantLabel })}</span>
                                     {ownership.beneficiaryLabel && <span>{t('finalUi.libraryDetail.beneficiary', { name: ownership.beneficiaryLabel })}</span>}
@@ -330,12 +325,15 @@ export const LaborAnalysisCaseLibrary: React.FC<{ onNavigateToCrawler?: () => vo
                       <h4 className="text-sm font-bold text-slate-800 border-b pb-2">{t('finalUi.libraryDetail.employerDefense')}</h4>
                       {Array.isArray(selectedRecord.employerDefenses) && selectedRecord.employerDefenses.length > 0 ? (
                         <div className="space-y-2">
-                          {selectedRecord.employerDefenses.map((d, i) => (
-                            <div key={i} className="bg-emerald-50 p-2 rounded text-xs text-slate-700 border border-emerald-100">
-                              <span className="font-bold text-emerald-800 mr-2">[{getDefenseTypeLabel(d.defenseType || (d as any).type || t('finalUi.libraryDetail.unclassified'), t)}]</span>
-                              {d.matchedText || (d as any).text || '-'}
-                            </div>
-                          ))}
+                          {selectedRecord.employerDefenses.map((d, i) => {
+                            const legacyD = d as typeof d & { type?: string; text?: string };
+                            return (
+                              <div key={i} className="bg-emerald-50 p-2 rounded text-xs text-slate-700 border border-emerald-100">
+                                <span className="font-bold text-emerald-800 mr-2">[{getDefenseTypeLabel(d.defenseType || legacyD.type || t('finalUi.libraryDetail.unclassified'), t)}]</span>
+                                {d.matchedText || legacyD.text || '-'}
+                              </div>
+                            );
+                          })}
                         </div>
                       ) : <div className="text-xs text-slate-400">{t('finalUi.libraryDetail.noRecord')}</div>}
                     </div>
@@ -348,9 +346,12 @@ export const LaborAnalysisCaseLibrary: React.FC<{ onNavigateToCrawler?: () => vo
                       <h4 className="text-sm font-bold text-slate-800 border-b pb-2">{t('finalUi.libraryDetail.keyEvidence')}</h4>
                       {Array.isArray(selectedRecord.evidence) && selectedRecord.evidence.length > 0 ? (
                         <ul className="list-disc list-inside text-xs text-slate-700 space-y-1">
-                          {selectedRecord.evidence.map((e, i) => (
-                            <li key={i}>【{evidenceProviderLabel(e.provider)}】 {getEvidenceTypeLabel(e.name || (e as any).type, t)}：{e.matchedText || (e as any).text}</li>
-                          ))}
+                          {selectedRecord.evidence.map((e, i) => {
+                            const legacyE = e as typeof e & { type?: string; text?: string };
+                            return (
+                              <li key={i}>【{evidenceProviderLabel(e.provider)}】 {getEvidenceTypeLabel(e.name || legacyE.type || '', t)}：{e.matchedText || legacyE.text}</li>
+                            );
+                          })}
                         </ul>
                       ) : <div className="text-xs text-slate-400">{t('finalUi.libraryDetail.noRecord')}</div>}
                     </div>

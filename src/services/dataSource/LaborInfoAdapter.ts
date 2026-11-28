@@ -45,11 +45,11 @@ export interface LaborInfoSearchResponse {
   meta?: LaborInfoSearchMeta;
   total?: number;
   total_count?: number;
-  facet_counts?: Record<string, any>;
+  facet_counts?: Record<string, unknown>;
   error?: {
     code?: string;
     message?: string;
-    details?: Record<string, any>;
+    details?: Record<string, unknown>;
   };
 }
 
@@ -74,7 +74,7 @@ export interface LaborInfoLawcaseDetail {
   content?: string;
   body?: string;
   site_url?: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface LaborInfoDetailResponse {
@@ -82,7 +82,7 @@ export interface LaborInfoDetailResponse {
   error?: {
     code?: string;
     message?: string;
-    details?: Record<string, any>;
+    details?: Record<string, unknown>;
   };
 }
 
@@ -140,12 +140,15 @@ export class LaborInfoAdapter {
         },
         mode: 'cors',
       });
-    } catch (fetchErr: any) {
-      throw new Error(`工劳网检索网络请求失败 [URL: ${url}]: ${fetchErr?.message || fetchErr}`);
+    } catch (fetchErr: unknown) {
+      const msg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
+      throw new Error(`工劳网检索网络请求失败 [URL: ${url}]: ${msg}`, {
+        cause: fetchErr,
+      });
     }
 
     if (!res.ok) {
-      let errDetail = '';
+      let errDetail: string;
       try {
         const errJson = await res.json();
         errDetail = errJson?.error?.message || errJson?.message || JSON.stringify(errJson);
@@ -226,12 +229,16 @@ export class LaborInfoAdapter {
         },
         mode: 'cors',
       });
-    } catch (fetchErr: any) {
-      throw new Error(`获取文书详情网络请求失败 [ID: ${id}, URL: ${url}]: ${fetchErr?.message || fetchErr}`);
+    } catch (fetchErr: unknown) {
+      const msg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
+      throw new Error(
+        `获取文书详情网络请求失败 [ID: ${id}, URL: ${url}]: ${msg}`,
+        { cause: fetchErr }
+      );
     }
 
     if (!res.ok) {
-      let errDetail = '';
+      let errDetail: string;
       try {
         const errJson = await res.json();
         errDetail = errJson?.error?.message || errJson?.message || JSON.stringify(errJson);

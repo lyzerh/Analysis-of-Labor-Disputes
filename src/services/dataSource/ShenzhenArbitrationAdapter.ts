@@ -61,9 +61,9 @@ export class ShenzhenArbitrationAdapter implements DataSourceAdapter {
 
       const html = result?.html || '';
       return this.parseListHtml(html, pageUrl);
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof RateLimitError) throw err;
-      if (err.name === 'TypeError' && (err.message.includes('Failed to fetch') || err.message.includes('NetworkError'))) {
+      if (err instanceof TypeError && (err.message.includes('Failed to fetch') || err.message.includes('NetworkError'))) {
         throw new CorsBlockedError('无法连接本地后端抓取服务，请确认服务已正常运行或使用「数据导入」直接导入文件。');
       }
       throw err;
@@ -116,9 +116,9 @@ export class ShenzhenArbitrationAdapter implements DataSourceAdapter {
         fetchedAt: new Date().toISOString(),
         importedAt: new Date().toISOString(),
       };
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof RateLimitError) throw err;
-      if (err.name === 'TypeError' && (err.message.includes('Failed to fetch') || err.message.includes('NetworkError'))) {
+      if (err instanceof TypeError && (err.message.includes('Failed to fetch') || err.message.includes('NetworkError'))) {
         throw new CorsBlockedError('无法连接本地后端抓取服务，请确认服务已正常运行或使用「数据导入」直接导入文件。');
       }
       throw err;

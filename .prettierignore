@@ -1,0 +1,12 @@
+dist
+dist-pages
+node_modules
+coverage
+package-lock.json
+reports
+presentation
+competition-materials
+.chart-data-*
+*.docx
+*.pdf
+CODEX_GITHUB_RELEASE_HANDOFF.md

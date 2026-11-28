@@ -1,6 +1,5 @@
 import {
   RawDocument,
-  ArbitrationCase,
   LaborInfoParsedResult,
   ParserReviewRecord,
   AnalysisCaseRecord,
@@ -8,7 +7,6 @@ import {
   LegalOutcomeType,
   ReviewStatus,
 } from '../../types';
-import { CityResolver } from '../parser/CityResolver';
 import { LaborInfoParserAdapter } from '../parser/LaborInfoParserAdapter';
 import { ParserEvaluator } from '../parser/ParserEvaluator';
 import { ReviewStorageService } from '../data/ReviewStorageService';
@@ -238,7 +236,7 @@ export class LaborCaseDatasetBuilder {
     const isScoreQualified = parserScore >= 80;
     const isIncludedInAnalysisSet = isApproved || isScoreQualified;
 
-    let filterReason = '';
+    let filterReason: string;
     if (isApproved) {
       filterReason = `人工审核通过 (Approved)`;
     } else if (isScoreQualified) {
@@ -248,7 +246,7 @@ export class LaborCaseDatasetBuilder {
     }
 
     // 9. 计算综合置信度 (0.0 - 1.0)
-    let confidence = parsed.partyConfidence || 0.75;
+    let confidence: number;
     if (reviewStatus === 'approved') {
       confidence = 1.0;
     } else if (reviewStatus === 'modified') {

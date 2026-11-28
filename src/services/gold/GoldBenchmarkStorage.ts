@@ -1,12 +1,22 @@
-import type { ClaimAnalysisScope, ClaimExtractionStatus, GoldOutcome } from './GoldAnnotationStorage';
+import type {
+  ClaimAnalysisScope,
+  ClaimExtractionStatus,
+  GoldOutcome,
+} from './GoldAnnotationStorage';
 import type { ClaimIdentityStatus, FrozenClaimIdentity } from './ClaimIdentity';
 import type { SemanticSchemaValidationError } from '../semantic/SemanticResult';
+import {
+  readVersionedJson,
+  resolveBrowserLocalStorage,
+  writeVersionedJson,
+} from '../../utils/versionedLocalStorage';
 
 export const GOLD_BENCHMARK_STORAGE_KEY = 'labor-analysis-gold-benchmark-v1';
 
 export type BenchmarkAiInvocationStatus = 'success' | 'technical_failure' | 'not_run';
 export type BenchmarkCandidateStatus = 'candidate' | 'unresolved' | 'no_candidate';
-export type BenchmarkComparison = 'correct' | 'incorrect' | 'unresolved' | 'technical_failure' | 'identity_mismatch';
+export type BenchmarkComparison =
+  'correct' | 'incorrect' | 'unresolved' | 'technical_failure' | 'identity_mismatch';
 
 export interface BenchmarkGoldSnapshotClaim {
   caseId: string;
@@ -141,7 +151,9 @@ export interface BenchmarkRun {
   skippedIdentityMissing?: number;
 }
 
-interface GoldBenchmarkState { runs: BenchmarkRun[]; }
+interface GoldBenchmarkState {
+  runs: BenchmarkRun[];
+}
 
 const emptyState = (): GoldBenchmarkState => ({ runs: [] });
 
@@ -187,20 +199,28 @@ const normalizeBenchmarkRun = (run: BenchmarkRun): BenchmarkRun => ({
   auditFailureReasons: run.auditFailureReasons || {},
 });
 
-const defaultStorage = (): Storage | undefined => {
-  try { return typeof window !== 'undefined' ? window.localStorage : undefined; } catch { return undefined; }
-};
+const readState = (
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
+): GoldBenchmarkState =>
+  readVersionedJson(
+    GOLD_BENCHMARK_STORAGE_KEY,
+    (parsed) => {
+      const value = (parsed && typeof parsed === 'object' ? parsed : {}) as Partial<GoldBenchmarkState>;
+      return {
+        runs: Array.isArray(value.runs)
+          ? (value.runs as BenchmarkRun[]).map(normalizeBenchmarkRun)
+          : [],
+      };
+    },
+    emptyState,
+    storage,
+  );
 
-const readState = (storage: Storage | undefined = defaultStorage()): GoldBenchmarkState => {
-  if (!storage) return emptyState();
-  try {
-    const value = JSON.parse(storage.getItem(GOLD_BENCHMARK_STORAGE_KEY) || '{}') as Partial<GoldBenchmarkState>;
-    return { runs: Array.isArray(value.runs) ? (value.runs as BenchmarkRun[]).map(normalizeBenchmarkRun) : [] };
-  } catch { return emptyState(); }
-};
-
-const writeState = (state: GoldBenchmarkState, storage: Storage | undefined = defaultStorage()): void => {
-  try { storage?.setItem(GOLD_BENCHMARK_STORAGE_KEY, JSON.stringify(state)); } catch { /* local benchmark storage is best effort */ }
+const writeState = (
+  state: GoldBenchmarkState,
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
+): void => {
+  writeVersionedJson(GOLD_BENCHMARK_STORAGE_KEY, state, storage);
 };
 
 export const readGoldBenchmarkRuns = (storage?: Storage): BenchmarkRun[] => readState(storage).runs;
@@ -212,23 +232,34 @@ export const saveGoldBenchmarkRun = (run: BenchmarkRun, storage?: Storage): Benc
   return run;
 };
 
-const ratio = (value: number, denominator: number): number => denominator > 0 ? value / denominator : 0;
+const ratio = (value: number, denominator: number): number =>
+  denominator > 0 ? value / denominator : 0;
 
 export const buildBenchmarkMetrics = (results: BenchmarkClaimResult[]): BenchmarkMetrics => {
   const eligibleClaims = results.length;
   const invocationSuccess = results.filter((item) => item.aiInvocationStatus === 'success').length;
   const technicalFailure = results.filter((item) => item.comparison === 'technical_failure').length;
-  const explicit = results.filter((item) => item.candidateStatus === 'candidate' && item.aiOutcome !== 'unclear').length;
-  const identityMismatch = results.filter((item) => item.comparison === 'identity_mismatch' || item.identityStatus === 'identity_mismatch').length;
+  const explicit = results.filter(
+    (item) => item.candidateStatus === 'candidate' && item.aiOutcome !== 'unclear',
+  ).length;
+  const identityMismatch = results.filter(
+    (item) =>
+      item.comparison === 'identity_mismatch' || item.identityStatus === 'identity_mismatch',
+  ).length;
   // Old persisted benchmark rows predate the identity fields. They remain
   // readable for historical reporting; newly produced rows always carry an
   // explicit identityStatus and are scored only when verified.
-  const identityVerified = results.filter((item) => !item.identityStatus || item.identityStatus === 'verified');
+  const identityVerified = results.filter(
+    (item) => !item.identityStatus || item.identityStatus === 'verified',
+  );
   const correct = identityVerified.filter((item) => item.comparison === 'correct').length;
   const incorrect = identityVerified.filter((item) => item.comparison === 'incorrect').length;
   const unresolved = results.filter((item) => item.comparison === 'unresolved').length;
-  const confidenceValues = results.filter((item) => typeof item.aiConfidence === 'number').map((item) => item.aiConfidence as number);
-  const average = (values: number[]): number | null => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+  const confidenceValues = results
+    .filter((item) => typeof item.aiConfidence === 'number')
+    .map((item) => item.aiConfidence as number);
+  const average = (values: number[]): number | null =>
+    values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
   return {
     eligibleClaims,
     invocationSuccess,
@@ -245,8 +276,16 @@ export const buildBenchmarkMetrics = (results: BenchmarkClaimResult[]): Benchmar
     endToEndCorrectCoverage: ratio(correct, eligibleClaims),
     potentialHumanInterventionRate: ratio(technicalFailure + unresolved, eligibleClaims),
     averageConfidence: average(confidenceValues),
-    correctAverageConfidence: average(identityVerified.filter((item) => item.comparison === 'correct' && typeof item.aiConfidence === 'number').map((item) => item.aiConfidence as number)),
-    incorrectAverageConfidence: average(identityVerified.filter((item) => item.comparison === 'incorrect' && typeof item.aiConfidence === 'number').map((item) => item.aiConfidence as number)),
+    correctAverageConfidence: average(
+      identityVerified
+        .filter((item) => item.comparison === 'correct' && typeof item.aiConfidence === 'number')
+        .map((item) => item.aiConfidence as number),
+    ),
+    incorrectAverageConfidence: average(
+      identityVerified
+        .filter((item) => item.comparison === 'incorrect' && typeof item.aiConfidence === 'number')
+        .map((item) => item.aiConfidence as number),
+    ),
     identityVerifiedClaims: identityVerified.length,
     identityMismatchClaims: identityMismatch,
     identityVerificationRate: ratio(identityVerified.length, eligibleClaims),
@@ -254,7 +293,9 @@ export const buildBenchmarkMetrics = (results: BenchmarkClaimResult[]): Benchmar
   };
 };
 
-export const buildBenchmarkClaimTypeBreakdown = (results: BenchmarkClaimResult[]): BenchmarkClaimTypeBreakdown[] => {
+export const buildBenchmarkClaimTypeBreakdown = (
+  results: BenchmarkClaimResult[],
+): BenchmarkClaimTypeBreakdown[] => {
   const types = [...new Set(results.map((item) => item.claimType))];
   return types.map((claimType) => ({
     claimType,
@@ -263,32 +304,128 @@ export const buildBenchmarkClaimTypeBreakdown = (results: BenchmarkClaimResult[]
   }));
 };
 
-export const buildSchemaFailureReasons = (results: BenchmarkClaimResult[]): Record<string, number> => {
+export const buildSchemaFailureReasons = (
+  results: BenchmarkClaimResult[],
+): Record<string, number> => {
   const counts: Record<string, number> = {};
-  results.filter((item) => item.failureCode === 'schema_invalid' || item.failureStage === 'schema' || item.failureStage === 'contract').forEach((item) => {
-    const reasons = item.schemaValidationErrors?.map((error) => error.errorCode) || [item.failureCode === 'validation_rejected' ? 'contract_mismatch' : item.failureCode || 'schema_invalid'];
-    reasons.forEach((reason) => { counts[reason] = (counts[reason] || 0) + 1; });
-  });
+  results
+    .filter(
+      (item) =>
+        item.failureCode === 'schema_invalid' ||
+        item.failureStage === 'schema' ||
+        item.failureStage === 'contract',
+    )
+    .forEach((item) => {
+      const reasons = item.schemaValidationErrors?.map((error) => error.errorCode) || [
+        item.failureCode === 'validation_rejected'
+          ? 'contract_mismatch'
+          : item.failureCode || 'schema_invalid',
+      ];
+      reasons.forEach((reason) => {
+        counts[reason] = (counts[reason] || 0) + 1;
+      });
+    });
   return counts;
 };
 
-export const buildAuditFailureReasons = (results: BenchmarkClaimResult[]): Record<string, number> => {
+export const buildAuditFailureReasons = (
+  results: BenchmarkClaimResult[],
+): Record<string, number> => {
   const counts: Record<string, number> = {};
-  results.forEach((item) => (item.auditReasonCodes || []).forEach((reason) => { counts[reason] = (counts[reason] || 0) + 1; }));
+  results.forEach((item) =>
+    (item.auditReasonCodes || []).forEach((reason) => {
+      counts[reason] = (counts[reason] || 0) + 1;
+    }),
+  );
   return counts;
 };
 
 export const buildGoldBenchmarkJson = (run: BenchmarkRun): string => JSON.stringify(run, null, 2);
 
 export const buildGoldBenchmarkCsv = (run: BenchmarkRun): string => {
-  const rows = [[
-    'benchmarkRunId', 'caseId', 'caseName', 'claimId', 'claimType', 'claimIdentityHash', 'goldClaimIdentityHash', 'identityStatus', 'claimantPartyIds', 'claimantRole', 'proceduralRoleContext', 'normalizedClaimText', 'requestedAmount', 'currency', 'claimSourceKind', 'claimSourceField', 'goldOutcome', 'aiOutcome',
-    'aiConfidence', 'aiInvocationStatus', 'candidateStatus', 'comparison', 'failureStage', 'failureCode', 'schemaFailureOrigin', 'validatorName', 'validatorPassed', 'validatorErrors', 'providerRawParsed', 'semanticSchemaPassed', 'normalizationPassed', 'contractPassed', 'auditRan', 'contractReasonCodes', 'httpStatus', 'auditDecision', 'auditReasonCodes', 'latencyMs',
-  ]];
-  run.results.forEach((item) => rows.push([
-    run.id, item.caseId, item.caseName, item.claimId, item.claimType, item.claimIdentityHash || '', item.goldClaimIdentityHash || '', item.identityStatus || '', (item.claimantPartyIds || []).join('|'), item.claimantRole || '', (item.proceduralRoleContext || []).join('|'), item.normalizedClaimText || '', item.requestedAmount === undefined ? '' : String(item.requestedAmount), item.currency || '', item.claimSourceKind || '', item.claimSourceField || '', item.goldOutcome, item.aiOutcome || '',
-    item.aiConfidence === undefined ? '' : String(item.aiConfidence), item.aiInvocationStatus, item.candidateStatus,
-    item.comparison, item.failureStage || '', item.failureCode || '', item.schemaFailureOrigin || '', item.validatorName || '', item.validatorPassed === undefined ? '' : String(item.validatorPassed), (item.validatorErrors || []).join('|'), item.providerRawParsed === undefined ? '' : String(item.providerRawParsed), item.semanticSchemaPassed === undefined ? '' : String(item.semanticSchemaPassed), item.normalizationPassed === undefined ? '' : String(item.normalizationPassed), item.contractPassed === undefined ? '' : String(item.contractPassed), item.auditRan === undefined ? '' : String(item.auditRan), (item.contractReasonCodes || []).join('|'), item.httpStatus === undefined ? '' : String(item.httpStatus), item.auditDecision || '', (item.auditReasonCodes || []).join('|'), String(item.latencyMs),
-  ]));
+  const rows = [
+    [
+      'benchmarkRunId',
+      'caseId',
+      'caseName',
+      'claimId',
+      'claimType',
+      'claimIdentityHash',
+      'goldClaimIdentityHash',
+      'identityStatus',
+      'claimantPartyIds',
+      'claimantRole',
+      'proceduralRoleContext',
+      'normalizedClaimText',
+      'requestedAmount',
+      'currency',
+      'claimSourceKind',
+      'claimSourceField',
+      'goldOutcome',
+      'aiOutcome',
+      'aiConfidence',
+      'aiInvocationStatus',
+      'candidateStatus',
+      'comparison',
+      'failureStage',
+      'failureCode',
+      'schemaFailureOrigin',
+      'validatorName',
+      'validatorPassed',
+      'validatorErrors',
+      'providerRawParsed',
+      'semanticSchemaPassed',
+      'normalizationPassed',
+      'contractPassed',
+      'auditRan',
+      'contractReasonCodes',
+      'httpStatus',
+      'auditDecision',
+      'auditReasonCodes',
+      'latencyMs',
+    ],
+  ];
+  run.results.forEach((item) =>
+    rows.push([
+      run.id,
+      item.caseId,
+      item.caseName,
+      item.claimId,
+      item.claimType,
+      item.claimIdentityHash || '',
+      item.goldClaimIdentityHash || '',
+      item.identityStatus || '',
+      (item.claimantPartyIds || []).join('|'),
+      item.claimantRole || '',
+      (item.proceduralRoleContext || []).join('|'),
+      item.normalizedClaimText || '',
+      item.requestedAmount === undefined ? '' : String(item.requestedAmount),
+      item.currency || '',
+      item.claimSourceKind || '',
+      item.claimSourceField || '',
+      item.goldOutcome,
+      item.aiOutcome || '',
+      item.aiConfidence === undefined ? '' : String(item.aiConfidence),
+      item.aiInvocationStatus,
+      item.candidateStatus,
+      item.comparison,
+      item.failureStage || '',
+      item.failureCode || '',
+      item.schemaFailureOrigin || '',
+      item.validatorName || '',
+      item.validatorPassed === undefined ? '' : String(item.validatorPassed),
+      (item.validatorErrors || []).join('|'),
+      item.providerRawParsed === undefined ? '' : String(item.providerRawParsed),
+      item.semanticSchemaPassed === undefined ? '' : String(item.semanticSchemaPassed),
+      item.normalizationPassed === undefined ? '' : String(item.normalizationPassed),
+      item.contractPassed === undefined ? '' : String(item.contractPassed),
+      item.auditRan === undefined ? '' : String(item.auditRan),
+      (item.contractReasonCodes || []).join('|'),
+      item.httpStatus === undefined ? '' : String(item.httpStatus),
+      item.auditDecision || '',
+      (item.auditReasonCodes || []).join('|'),
+      String(item.latencyMs),
+    ]),
+  );
   return `\uFEFF${rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n')}`;
 };

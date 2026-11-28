@@ -132,7 +132,7 @@ export class ShenzhenArbitrationParser extends BaseParser {
       const lines = block.split('\n');
       for (const line of lines) {
         const item = line.trim();
-        if (/^[0-9一二三四五六七八九十]、?[\.、\s]/.test(item) || /^[（(][0-9一二三四五六七八九十]+[）)]/.test(item)) {
+        if (/^[0-9一二三四五六七八九十]、?[.、\s]/.test(item) || /^[（(][0-9一二三四五六七八九十]+[）)]/.test(item)) {
           claims.push(item);
         }
       }
@@ -142,7 +142,7 @@ export class ShenzhenArbitrationParser extends BaseParser {
     }
 
     if (claims.length === 0) {
-      const matches = text.match(/[0-9一二三四五六七八九十][、\.][^。\n]{5,100}。/g);
+      const matches = text.match(/[0-9一二三四五六七八九十][、.][^。\n]{5,100}。/g);
       if (matches && matches.length > 0) {
         return matches.slice(0, 8);
       }

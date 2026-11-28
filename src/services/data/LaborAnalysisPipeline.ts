@@ -140,10 +140,10 @@ export class LaborAnalysisPipeline {
         parsedResult,
         evalReport,
       };
-    } catch (err: any) {
+    } catch (err: unknown) {
       return {
         record: null,
-        error: err.message || '结构化解析或质量评估异常',
+        error: (err instanceof Error ? err.message : '') || '结构化解析或质量评估异常',
       };
     }
   }
@@ -182,8 +182,8 @@ export class LaborAnalysisPipeline {
         : ReviewStorageService.getReview(rawDoc.id);
       const record = LaborCaseDatasetBuilder.buildSingleRecord(rawDoc, review, parsedResult);
       return { record, parsedResult, evalReport };
-    } catch (err: any) {
-      return { record: null, error: err.message || '结构化解析、语义增强或质量评估异常' };
+    } catch (err: unknown) {
+      return { record: null, error: (err instanceof Error ? err.message : '') || '结构化解析、语义增强或质量评估异常' };
     }
   }
 

@@ -6,15 +6,12 @@ import {
   CheckCircle2,
   XCircle,
   AlertCircle,
-  Clock,
   Code2,
   Search,
   FileText,
   Layers,
-  ArrowRight,
   RefreshCw,
   SlidersHorizontal,
-  ExternalLink,
   ShieldCheck,
   Download,
   Database,
@@ -24,8 +21,116 @@ import {
 import { LaborInfoAdapter } from '../services/dataSource/LaborInfoAdapter';
 import { DataService } from '../services/data/dataService';
 import { LaborInfoImportHistory } from './LaborInfoImportHistory';
+import type { DocumentMetadata } from '../types';
 
-interface TestStepResult<T = any> {
+function pickRandomPage(totalPages: number): number {
+  return Math.floor(Math.random() * totalPages) + 1;
+}
+
+function pickRandomIndex(length: number): number {
+  return Math.floor(Math.random() * length);
+}
+
+interface ApiFetchError extends Error {
+  statusCode?: number;
+  url?: string;
+  data?: unknown;
+  durationMs?: number;
+}
+
+function asApiFetchError(err: unknown): Partial<ApiFetchError> {
+  if (err && typeof err === 'object') {
+    return err as Partial<ApiFetchError>;
+  }
+  return { message: String(err) };
+}
+
+interface OpenApiSpecData {
+  openapi?: string;
+  swagger?: string;
+  info?: { title?: string; version?: string };
+  paths?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+interface VocabApiData {
+  provinces?: string[] | Record<string, unknown>;
+  province?: string[];
+  caseLevels?: string[] | Record<string, unknown>;
+  case_levels?: string[];
+  caseLevel?: string[];
+  data?: {
+    lawcases?: {
+      province?: string[];
+      caseLevel?: string[];
+    };
+  };
+  [key: string]: unknown;
+}
+
+interface SearchApiItem {
+  id?: string | number;
+  _id?: string | number;
+  name?: string;
+  title?: string;
+  no?: string;
+  courtNm?: string;
+  court?: string;
+  courtName?: string;
+  pbDt?: string;
+  date?: string;
+  judgement_date?: string;
+  caseLevel?: string;
+  level?: string;
+  [key: string]: unknown;
+}
+
+type SearchApiData =
+  | SearchApiItem[]
+  | {
+      data?: SearchApiItem[];
+      items?: SearchApiItem[];
+      lawcases?: SearchApiItem[];
+      results?: SearchApiItem[];
+      meta?: {
+        total_count?: number;
+        total_pages?: number;
+        per_page?: number;
+        page?: number;
+      };
+      total_count?: number;
+      total?: number;
+      count?: number;
+      total_pages?: number;
+      [key: string]: unknown;
+    };
+
+interface Step4DocData {
+  data?: Step4DocData;
+  fbqw?: string;
+  content?: string;
+  body?: string;
+  jbqk?: string;
+  fxgc?: string;
+  cpjg?: string;
+  ssjl?: string;
+  dsr?: string;
+  name?: string;
+  no?: string;
+  [key: string]: unknown;
+}
+
+interface Step4EnrichedData {
+  raw: unknown;
+  docData?: Step4DocData;
+  hasFbqw: boolean;
+  hasContent: boolean;
+  hasBody: boolean;
+  contentLength: number;
+  previewText: string;
+}
+
+interface TestStepResult<T = unknown> {
   status: 'idle' | 'running' | 'success' | 'failed';
   url?: string;
   statusCode?: number;
@@ -56,10 +161,10 @@ export const LaborInfoApiTest: React.FC = () => {
   const [isRunningAll, setIsRunningAll] = useState(false);
 
   // Step 1: openapi.json
-  const [step1, setStep1] = useState<TestStepResult>({ status: 'idle' });
+  const [step1, setStep1] = useState<TestStepResult<OpenApiSpecData>>({ status: 'idle' });
 
   // Step 2: vocabularies
-  const [step2, setStep2] = useState<TestStepResult>({ status: 'idle' });
+  const [step2, setStep2] = useState<TestStepResult<VocabApiData>>({ status: 'idle' });
 
   // Step 3: search
   const [step3Params, setStep3Params] = useState({
@@ -70,21 +175,21 @@ export const LaborInfoApiTest: React.FC = () => {
     page: 1,
     per_page: 5,
   });
-  const [step3, setStep3] = useState<TestStepResult>({ status: 'idle' });
+  const [step3, setStep3] = useState<TestStepResult<SearchApiData>>({ status: 'idle' });
 
   // Step 4: lawcases/:id
   const [step4CaseId, setStep4CaseId] = useState<string>('');
-  const [step4, setStep4] = useState<TestStepResult>({ status: 'idle' });
+  const [step4, setStep4] = useState<TestStepResult<Step4EnrichedData>>({ status: 'idle' });
 
   // Phase 2: 测试 5 篇入库状态
   const [isImportingTest, setIsImportingTest] = useState(false);
   const [importSummary, setImportSummary] = useState<ImportTestSummary | null>(null);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
 
-  const executeFetch = async (endpoint: string, options: RequestInit = {}): Promise<{
+  const executeFetch = async <T = unknown,>(endpoint: string, options: RequestInit = {}): Promise<{
     url: string;
     statusCode: number;
-    data: any;
+    data: T;
     durationMs: number;
   }> => {
     const cleanBase = baseUrl.replace(/\/+$/, '');
@@ -102,7 +207,7 @@ export const LaborInfoApiTest: React.FC = () => {
       });
       const durationMs = Math.round(performance.now() - start);
       const text = await res.text();
-      let parsedData: any = null;
+      let parsedData: unknown = null;
       try {
         parsedData = JSON.parse(text);
       } catch {
@@ -110,10 +215,11 @@ export const LaborInfoApiTest: React.FC = () => {
       }
 
       if (!res.ok) {
-        const errorMsg = typeof parsedData === 'object' && parsedData?.message
-          ? parsedData.message
+        const parsedObj = parsedData && typeof parsedData === 'object' ? (parsedData as { message?: string }) : null;
+        const errorMsg = parsedObj?.message
+          ? parsedObj.message
           : `HTTP ${res.status}: ${res.statusText || 'Request failed'}`;
-        const err: any = new Error(errorMsg);
+        const err: ApiFetchError = new Error(errorMsg);
         err.statusCode = res.status;
         err.url = url;
         err.data = parsedData;
@@ -124,13 +230,16 @@ export const LaborInfoApiTest: React.FC = () => {
       return {
         url,
         statusCode: res.status,
-        data: parsedData,
+        data: parsedData as T,
         durationMs,
       };
-    } catch (err: any) {
+    } catch (err: unknown) {
       const durationMs = Math.round(performance.now() - start);
-      if (!err.url) err.url = url;
-      if (!err.durationMs) err.durationMs = durationMs;
+      const fetchErr = asApiFetchError(err);
+      if (err && typeof err === 'object') {
+        if (!fetchErr.url) fetchErr.url = url;
+        if (!fetchErr.durationMs) fetchErr.durationMs = durationMs;
+      }
       throw err;
     }
   };
@@ -139,7 +248,7 @@ export const LaborInfoApiTest: React.FC = () => {
   const runTestStep1 = async () => {
     setStep1({ status: 'running', timestamp: new Date().toLocaleTimeString() });
     try {
-      const res = await executeFetch('/api/v1/openapi.json');
+      const res = await executeFetch<OpenApiSpecData>('/api/v1/openapi.json');
       setStep1({
         status: 'success',
         url: res.url,
@@ -149,14 +258,15 @@ export const LaborInfoApiTest: React.FC = () => {
         timestamp: new Date().toLocaleTimeString(),
       });
       return res.data;
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const fetchErr = asApiFetchError(err);
       setStep1({
         status: 'failed',
-        url: err.url,
-        statusCode: err.statusCode || 0,
-        durationMs: err.durationMs,
-        error: err.message || (err.name === 'TypeError' ? t('dataManagement.apiTestUi.networkErrorHelp') : String(err)),
-        data: err.data,
+        url: fetchErr.url,
+        statusCode: fetchErr.statusCode || 0,
+        durationMs: fetchErr.durationMs,
+        error: fetchErr.message || (fetchErr.name === 'TypeError' ? t('dataManagement.apiTestUi.networkErrorHelp') : String(err)),
+        data: fetchErr.data as OpenApiSpecData | undefined,
         timestamp: new Date().toLocaleTimeString(),
       });
       throw err;
@@ -167,7 +277,7 @@ export const LaborInfoApiTest: React.FC = () => {
   const runTestStep2 = async () => {
     setStep2({ status: 'running', timestamp: new Date().toLocaleTimeString() });
     try {
-      const res = await executeFetch('/api/v1/vocabularies');
+      const res = await executeFetch<VocabApiData>('/api/v1/vocabularies');
       setStep2({
         status: 'success',
         url: res.url,
@@ -177,14 +287,15 @@ export const LaborInfoApiTest: React.FC = () => {
         timestamp: new Date().toLocaleTimeString(),
       });
       return res.data;
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const fetchErr = asApiFetchError(err);
       setStep2({
         status: 'failed',
-        url: err.url,
-        statusCode: err.statusCode || 0,
-        durationMs: err.durationMs,
-        error: err.message || (err.name === 'TypeError' ? t('dataManagement.apiTestUi.networkError') : String(err)),
-        data: err.data,
+        url: fetchErr.url,
+        statusCode: fetchErr.statusCode || 0,
+        durationMs: fetchErr.durationMs,
+        error: fetchErr.message || (fetchErr.name === 'TypeError' ? t('dataManagement.apiTestUi.networkError') : String(err)),
+        data: fetchErr.data as VocabApiData | undefined,
         timestamp: new Date().toLocaleTimeString(),
       });
       throw err;
@@ -209,7 +320,7 @@ export const LaborInfoApiTest: React.FC = () => {
       queryParams.append('per_page', String(step3Params.per_page));
 
       const endpoint = `/api/v1/lawcases/search?${queryParams.toString()}`;
-      const res = await executeFetch(endpoint);
+      const res = await executeFetch<SearchApiData>(endpoint);
 
       setStep3({
         status: 'success',
@@ -221,12 +332,10 @@ export const LaborInfoApiTest: React.FC = () => {
       });
 
       // 提取案件列表以供 Step 4 选择
-      const casesList = Array.isArray(res.data)
-        ? res.data
-        : res.data?.data || res.data?.items || res.data?.lawcases || [];
+      const casesList = getSearchItems(res.data);
 
       if (casesList.length > 0) {
-        const randomIndex = Math.floor(Math.random() * casesList.length);
+        const randomIndex = pickRandomIndex(casesList.length);
         const selectedId = casesList[randomIndex]?.id || casesList[randomIndex]?._id || casesList[0]?.id;
         if (selectedId) {
           setStep4CaseId(String(selectedId));
@@ -234,14 +343,15 @@ export const LaborInfoApiTest: React.FC = () => {
       }
 
       return res.data;
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const fetchErr = asApiFetchError(err);
       setStep3({
         status: 'failed',
-        url: err.url,
-        statusCode: err.statusCode || 0,
-        durationMs: err.durationMs,
-        error: err.message || (err.name === 'TypeError' ? t('dataManagement.apiTestUi.networkError') : String(err)),
-        data: err.data,
+        url: fetchErr.url,
+        statusCode: fetchErr.statusCode || 0,
+        durationMs: fetchErr.durationMs,
+        error: fetchErr.message || (fetchErr.name === 'TypeError' ? t('dataManagement.apiTestUi.networkError') : String(err)),
+        data: fetchErr.data as SearchApiData | undefined,
         timestamp: new Date().toLocaleTimeString(),
       });
       throw err;
@@ -260,7 +370,7 @@ export const LaborInfoApiTest: React.FC = () => {
       }
 
       if (totalPages > 1) {
-        const randomPage = Math.floor(Math.random() * totalPages) + 1;
+        const randomPage = pickRandomPage(totalPages);
         await runTestStep3(randomPage);
       } else {
         await runTestStep3(1);
@@ -295,7 +405,7 @@ export const LaborInfoApiTest: React.FC = () => {
     setStep4({ status: 'running', timestamp: new Date().toLocaleTimeString() });
     try {
       const endpoint = `/api/v1/lawcases/${encodeURIComponent(targetId)}`;
-      const res = await executeFetch(endpoint);
+      const res = await executeFetch<Step4DocData>(endpoint);
 
       const docData = res.data?.data || res.data;
       const hasFbqw = Boolean(docData && typeof docData.fbqw === 'string' && docData.fbqw.trim());
@@ -303,7 +413,7 @@ export const LaborInfoApiTest: React.FC = () => {
       const hasBody = Boolean(docData && typeof docData.body === 'string' && docData.body.trim());
 
       let fullText = '';
-      if (hasFbqw) {
+      if (hasFbqw && docData?.fbqw) {
         fullText = docData.fbqw.trim();
       } else if (
         docData &&
@@ -343,14 +453,15 @@ export const LaborInfoApiTest: React.FC = () => {
         timestamp: new Date().toLocaleTimeString(),
       });
       return enrichedData;
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const fetchErr = asApiFetchError(err);
       setStep4({
         status: 'failed',
-        url: err.url,
-        statusCode: err.statusCode || 0,
-        durationMs: err.durationMs,
-        error: err.message || (err.name === 'TypeError' ? t('dataManagement.apiTestUi.networkError') : String(err)),
-        data: err.data,
+        url: fetchErr.url,
+        statusCode: fetchErr.statusCode || 0,
+        durationMs: fetchErr.durationMs,
+        error: fetchErr.message || (fetchErr.name === 'TypeError' ? t('dataManagement.apiTestUi.networkError') : String(err)),
+        data: fetchErr.data as Step4EnrichedData | undefined,
         timestamp: new Date().toLocaleTimeString(),
       });
     }
@@ -375,7 +486,7 @@ export const LaborInfoApiTest: React.FC = () => {
       const existingDocs = await DataService.getLaborInfoRawDocuments();
       const existingSourceIds = new Set(existingDocs.map((d) => String(d.sourceId)));
 
-      let targetItemsToImport: any[] = [];
+      let targetItemsToImport: DocumentMetadata[] = [];
       let currentPage = 1;
       let totalPages = 1;
       const maxPagesToCheck = 10;
@@ -463,13 +574,13 @@ export const LaborInfoApiTest: React.FC = () => {
               message: t('dataManagement.apiTestUi.duplicateDocument', { reason: saveResult.reason || t('dataManagement.apiTestUi.duplicateReason') }),
             });
           }
-        } catch (detailErr: any) {
+        } catch (detailErr: unknown) {
           summary.failed += 1;
           summary.details.push({
             id: meta.sourceId,
             title: meta.title,
             status: 'failed',
-            message: detailErr.message || t('dataManagement.apiTestUi.detailSaveFailed'),
+            message: (detailErr instanceof Error ? detailErr.message : '') || t('dataManagement.apiTestUi.detailSaveFailed'),
           });
         }
       }
@@ -480,13 +591,13 @@ export const LaborInfoApiTest: React.FC = () => {
 
       setImportSummary(summary);
       setHistoryRefreshKey((k) => k + 1);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('导入测试 5 份案件流程异常:', err);
       summary.details.push({
         id: 'error',
         title: t('dataManagement.apiTestUi.flowError'),
         status: 'failed',
-        message: err.message || t('dataManagement.apiTestUi.searchInterrupted'),
+        message: (err instanceof Error ? err.message : '') || t('dataManagement.apiTestUi.searchInterrupted'),
       });
       setImportSummary(summary);
     } finally {
@@ -502,9 +613,7 @@ export const LaborInfoApiTest: React.FC = () => {
       await runTestStep2();
       const searchRes = await runTestStep3(1);
 
-      const casesList = Array.isArray(searchRes)
-        ? searchRes
-        : searchRes?.data || searchRes?.items || searchRes?.lawcases || [];
+      const casesList = getSearchItems(searchRes);
 
       if (casesList.length > 0) {
         const firstId = casesList[0]?.id || casesList[0]?._id;
@@ -520,7 +629,7 @@ export const LaborInfoApiTest: React.FC = () => {
   };
 
   // 解析 Step 2 中的省份与审判层级字典
-  const getVocabProvinces = (vocabData: any): string[] => {
+  const getVocabProvinces = (vocabData?: VocabApiData): string[] => {
     if (!vocabData) return [];
     if (Array.isArray(vocabData.provinces)) return vocabData.provinces;
     if (Array.isArray(vocabData.province)) return vocabData.province;
@@ -529,7 +638,7 @@ export const LaborInfoApiTest: React.FC = () => {
     return [];
   };
 
-  const getVocabCaseLevels = (vocabData: any): string[] => {
+  const getVocabCaseLevels = (vocabData?: VocabApiData): string[] => {
     if (!vocabData) return [];
     if (Array.isArray(vocabData.caseLevels)) return vocabData.caseLevels;
     if (Array.isArray(vocabData.case_levels)) return vocabData.case_levels;
@@ -540,7 +649,7 @@ export const LaborInfoApiTest: React.FC = () => {
   };
 
   // 解析 Step 3 中的搜索结果列表（优先读取 response.data）
-  const getSearchItems = (searchData: any): any[] => {
+  const getSearchItems = (searchData?: SearchApiData): SearchApiItem[] => {
     if (!searchData) return [];
     if (Array.isArray(searchData)) return searchData;
     if (Array.isArray(searchData.data)) return searchData.data;
@@ -551,30 +660,32 @@ export const LaborInfoApiTest: React.FC = () => {
   };
 
   // 正确读取总案件数：优先从 meta.total_count 读取
-  const getTotalCount = (searchData: any): number => {
+  const getTotalCount = (searchData?: SearchApiData): number => {
     if (!searchData) return 0;
+    if (Array.isArray(searchData)) return searchData.length;
     if (typeof searchData.meta?.total_count === 'number') return searchData.meta.total_count;
     if (typeof searchData.total_count === 'number') return searchData.total_count;
     if (typeof searchData.total === 'number') return searchData.total;
     if (typeof searchData.count === 'number') return searchData.count;
     if (Array.isArray(searchData.data)) return searchData.data.length;
-    if (Array.isArray(searchData)) return searchData.length;
     return 0;
   };
 
   // 读取总页数：从 meta.total_pages 读取
-  const getTotalPages = (searchData: any): number => {
+  const getTotalPages = (searchData?: SearchApiData): number => {
     if (!searchData) return 0;
-    if (typeof searchData.meta?.total_pages === 'number') return searchData.meta.total_pages;
-    if (typeof searchData.total_pages === 'number') return searchData.total_pages;
+    if (!Array.isArray(searchData)) {
+      if (typeof searchData.meta?.total_pages === 'number') return searchData.meta.total_pages;
+      if (typeof searchData.total_pages === 'number') return searchData.total_pages;
+    }
     const totalCount = getTotalCount(searchData);
-    const perPage = searchData.meta?.per_page || step3Params.per_page || 5;
+    const perPage = (!Array.isArray(searchData) ? searchData.meta?.per_page : undefined) || step3Params.per_page || 5;
     return totalCount > 0 ? Math.ceil(totalCount / perPage) : 0;
   };
 
   // 读取当前响应中的页码
-  const getCurrentPage = (searchData: any): number => {
-    if (!searchData) return step3Params.page;
+  const getCurrentPage = (searchData?: SearchApiData): number => {
+    if (!searchData || Array.isArray(searchData)) return step3Params.page;
     if (typeof searchData.meta?.page === 'number') return searchData.meta.page;
     return step3Params.page;
   };
@@ -1095,7 +1206,7 @@ export const LaborInfoApiTest: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-slate-700">
-                      {getSearchItems(step3.data).map((item: any, idx: number) => {
+                      {getSearchItems(step3.data).map((item, idx) => {
                         const itemId = item.id ?? item._id ?? String(idx + 1);
                         const itemTitle = item.name || item.title || t('dataManagement.apiTestUi.untitled');
                         const itemNo = item.no || '-';

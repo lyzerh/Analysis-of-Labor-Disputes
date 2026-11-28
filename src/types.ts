@@ -63,12 +63,35 @@ export interface HTMLInspectionReport {
  * 原始文书对象 (RawDocument)
  * 永久保留用户上传或同步获取的原始内容，用于追溯、重新解析与对比
  */
+export interface SourceMetadataRecord {
+  title?: string;
+  name?: string;
+  court?: string;
+  courtNm?: string;
+  court_name?: string;
+  courtName?: string;
+  pbDt?: string;
+  date?: string;
+  judgement_date?: string;
+  publish_date?: string;
+  caseLevel?: string;
+  level?: string;
+  trial_round?: string;
+  no?: string;
+  case_number?: string;
+  caseNumber?: string;
+  province?: string;
+  city?: string;
+  id?: string | number;
+  [key: string]: unknown;
+}
+
 export interface RawDocument {
   id: string;
   source: string; // 如：'深圳市人力资源和社会保障局' | '本地文件导入' | 'laborinfo'
   sourceId?: string; // 数据源中的原始唯一标识 ID
   sourceUrl?: string;
-  sourceMetadata?: Record<string, any>; // 存放公开API返回的原始结构化元数据
+  sourceMetadata?: SourceMetadataRecord; // 存放公开API返回的原始结构化元数据
   title: string;
   publishedAt?: string;
   contentType: DocumentContentType;
@@ -116,6 +139,7 @@ export interface ArbitrationCase {
   year: number;
   month?: number;
   arbitrationCommittee: string; // 如：'深圳市劳动人事争议仲裁委员会'、'深圳市福田区劳动人事争议仲裁委员会'
+  caseLevel?: string;
 
   applicant: string; // 申请人（劳动者或单位）
   respondent: string; // 被申请人（单位或劳动者）
@@ -450,7 +474,12 @@ export interface LaborInfoSearchResult {
   totalPages: number;
   page: number;
   perPage: number;
-  rawResponse?: any;
+  rawResponse?: {
+    meta?: {
+      total_pages?: number;
+      total_count?: number;
+    };
+  };
 }
 
 export type PipelineMode = 'raw_only' | 'crawl_and_parse' | 'crawl_parse_build';
@@ -478,7 +507,7 @@ export interface CrawlLogEntry {
   time: string;
   level: 'info' | 'success' | 'warn' | 'error';
   message: string;
-  details?: any;
+  details?: unknown;
 }
 
 /**

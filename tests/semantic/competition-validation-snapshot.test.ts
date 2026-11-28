@@ -123,7 +123,7 @@ describe('competition validation snapshot', () => {
     expect(exported.historicalAudit.threshold).toBe(0.9);
     expect(exported.currentAudit.threshold).toBe(0.8);
     expect(exported.reviewAction).toBe('edit');
-    expect(exported.originalCandidate.confidence).toBe(0.95);
+    expect(exported.originalCandidate?.confidence).toBe(0.95);
     expect(exported.finalValue?.confidence).toBe(0.99);
     expect(snapshot.cases[0].semantic.confidence).toBe(0.99);
   });

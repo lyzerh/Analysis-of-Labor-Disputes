@@ -149,7 +149,7 @@ export class CityResolver {
   }
 
   private static parseFromCaseNumber(caseNumber: string): { province: string | null, city: string | null, district: string | null } {
-    const match = caseNumber.match(/[（(〔\[]\s*\d{4}\s*[)）〕\]]\s*([\u4e00-\u9fa5]{1,2}\d{0,4})[\u4e00-\u9fa5]{0,4}\d+\s*号?/);
+    const match = caseNumber.match(/[（(〔[]\s*\d{4}\s*[)）〕\]]\s*([\u4e00-\u9fa5]{1,2}\d{0,4})[\u4e00-\u9fa5]{0,4}\d+\s*号?/);
     if (match) {
         const courtCode = match[1];
         // Can map court code like "粤01" to Guangzhou, but it's complex without a mapping table.

@@ -75,7 +75,11 @@ export function filterRecordsByRegions(
   regionIds: string[],
 ): AnalysisCaseRecord[] {
   const regions = selectedRegionRules(regionIds);
-  return records.filter((record) => matchesRegionSelection(record, regions));
+  return records.filter((record) => matchesRegionSelection({
+    city: record.city ?? undefined,
+    court: record.court ?? undefined,
+    caseNumber: record.caseNumber ?? undefined,
+  }, regions));
 }
 
 export function regionLabel(regionId: string): string {

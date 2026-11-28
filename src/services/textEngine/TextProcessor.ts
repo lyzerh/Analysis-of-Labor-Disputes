@@ -38,7 +38,7 @@ export class TextProcessor {
   public static cleanHtml(html: string): string {
     if (!html) return '';
 
-    let text = html
+    const text = html
       // 移除 script 和 style
       .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
       .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
@@ -230,7 +230,7 @@ export class TextProcessor {
     };
 
     // 案号识别
-    const caseNumMatch = clean.match(/(?:深|粤)[0-9a-zA-Z\u4e00-\u9fa5（\(\[\{【]{2,8}[0-9]{4}[）\)\]\}】][0-9a-zA-Z\u4e00-\u9fa5]{0,8}第?[0-9一二三四五六七八九十]+号/);
+    const caseNumMatch = clean.match(/(?:深|粤)[0-9a-zA-Z\u4e00-\u9fa5（([{【]{2,8}[0-9]{4}[）)\]}】][0-9a-zA-Z\u4e00-\u9fa5]{0,8}第?[0-9一二三四五六七八九十]+号/);
     if (caseNumMatch) {
       entities.caseNumber = caseNumMatch[0].trim();
     }

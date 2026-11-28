@@ -1,27 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { Sidebar, NavTab } from './components/Sidebar';
 import { Header } from './components/Header';
-import { Dashboard } from './components/Dashboard';
-import { CaseDatabase } from './components/CaseDatabase';
-import { ImportCases } from './components/ImportCases';
-import { SyncCenter } from './components/SyncCenter';
-import { DataQuality } from './components/DataQuality';
-import { AnalyticsView } from './components/AnalyticsView';
-import { CaseAnalysisView } from './components/CaseAnalysisView';
-import { LaborInfoCrawlerComponent } from './components/LaborInfoCrawler';
-import { LaborInfoApiTest } from './components/LaborInfoApiTest';
-import { LaborInfoParserTest } from './components/LaborInfoParserTest';
-import { LaborInfoReview } from './components/LaborInfoReview';
-import { DatasetBuilderTest } from './components/DatasetBuilderTest';
-import { LaborAnalysisCaseLibrary } from './components/LaborAnalysisCaseLibrary';
-import { LaborAnalyticsTest } from './components/LaborAnalyticsTest';
-import { DefenseStrategyAnalysis } from './components/DefenseStrategyAnalysis';
-import { ResearchWorkspace } from './components/ResearchWorkspace';
-import { DataManagement } from './components/DataManagement';
-import { SettingsView } from './components/SettingsView';
-import { UserGuideView } from './components/UserGuideView';
-import { GoldAnnotationWorkspace } from './components/GoldAnnotationWorkspace';
-import { CaseDetailModal } from './components/CaseDetailModal';
 import { ArbitrationCase } from './types';
 import { DataService } from './services/data/dataService';
 import { AnalyticsService } from './services/analytics/analyticsService';
@@ -31,6 +10,48 @@ import {
   loadResearchNavigationContext,
   saveResearchNavigationContext,
 } from './services/research/ResearchNavigationContext';
+
+const CaseAnalysisView = lazy(() =>
+  import('./components/CaseAnalysisView').then((m) => ({ default: m.CaseAnalysisView })),
+);
+const LaborAnalysisCaseLibrary = lazy(() =>
+  import('./components/LaborAnalysisCaseLibrary').then((m) => ({ default: m.LaborAnalysisCaseLibrary })),
+);
+const LaborAnalyticsTest = lazy(() =>
+  import('./components/LaborAnalyticsTest').then((m) => ({ default: m.LaborAnalyticsTest })),
+);
+const DefenseStrategyAnalysis = lazy(() =>
+  import('./components/DefenseStrategyAnalysis').then((m) => ({ default: m.DefenseStrategyAnalysis })),
+);
+const ResearchWorkspace = lazy(() =>
+  import('./components/ResearchWorkspace').then((m) => ({ default: m.ResearchWorkspace })),
+);
+const DataManagement = lazy(() =>
+  import('./components/DataManagement').then((m) => ({ default: m.DataManagement })),
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView })),
+);
+const UserGuideView = lazy(() =>
+  import('./components/UserGuideView').then((m) => ({ default: m.UserGuideView })),
+);
+const GoldAnnotationWorkspace = lazy(() =>
+  import('./components/GoldAnnotationWorkspace').then((m) => ({ default: m.GoldAnnotationWorkspace })),
+);
+const CaseDetailModal = lazy(() =>
+  import('./components/CaseDetailModal').then((m) => ({ default: m.CaseDetailModal })),
+);
+
+function WorkspaceFallback() {
+  return (
+    <div className="flex h-full min-h-[240px] items-center justify-center p-8 text-sm text-slate-500">
+      <div className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-white/80 px-4 py-2.5 shadow-sm">
+        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-indigo-500" />
+        <span>Loading workspace...</span>
+      </div>
+    </div>
+  );
+}
 
 export function App() {
   const [initialNavigationContext] = useState(loadResearchNavigationContext);
@@ -79,10 +100,6 @@ export function App() {
     });
   }, [currentTab, selectedSnapshotId, selectedAnalysisRunId]);
 
-  const handleSelectCase = (c: ArbitrationCase) => {
-    setSelectedCase(c);
-  };
-
   return (
     <div className="lawlens-app-shell flex h-screen w-screen text-slate-800 overflow-hidden font-sans antialiased select-none">
       {/* PC Left Fixed Sidebar + Tablet Drawer */}
@@ -108,73 +125,77 @@ export function App() {
 
         {/* Scrollable Tab View Area */}
         <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden select-text">
-          {currentTab === 'caseLibrary' && (
-            <LaborAnalysisCaseLibrary
-              onNavigateToCrawler={() => setCurrentTab('dataManagement')}
-              onNavigateToReview={() => setCurrentTab('dataManagement')}
-              onNavigateToAnalytics={() => setCurrentTab('caseResearch')}
-              onNavigateToDefense={() => setCurrentTab('defenseReference')}
-            />
-          )}
+          <Suspense fallback={<WorkspaceFallback />}>
+            {currentTab === 'caseLibrary' && (
+              <LaborAnalysisCaseLibrary
+                onNavigateToCrawler={() => setCurrentTab('dataManagement')}
+                onNavigateToReview={() => setCurrentTab('dataManagement')}
+                onNavigateToAnalytics={() => setCurrentTab('caseResearch')}
+                onNavigateToDefense={() => setCurrentTab('defenseReference')}
+              />
+            )}
 
-          {currentTab === 'caseAnalysis' && (
-            <CaseAnalysisView initialAnalysisRunId={selectedAnalysisRunId} />
-          )}
+            {currentTab === 'caseAnalysis' && (
+              <CaseAnalysisView initialAnalysisRunId={selectedAnalysisRunId} />
+            )}
 
-          {currentTab === 'caseResearch' && (
-            <LaborAnalyticsTest
-              initialAnalysisRunId={selectedAnalysisRunId}
-              onAnalysisRunSelect={setSelectedAnalysisRunId}
-            />
-          )}
+            {currentTab === 'caseResearch' && (
+              <LaborAnalyticsTest
+                initialAnalysisRunId={selectedAnalysisRunId}
+                onAnalysisRunSelect={setSelectedAnalysisRunId}
+              />
+            )}
 
-          {currentTab === 'defenseReference' && (
-            <DefenseStrategyAnalysis
-              initialAnalysisRunId={selectedAnalysisRunId}
-              onAnalysisRunSelect={setSelectedAnalysisRunId}
-            />
-          )}
+            {currentTab === 'defenseReference' && (
+              <DefenseStrategyAnalysis
+                initialAnalysisRunId={selectedAnalysisRunId}
+                onAnalysisRunSelect={setSelectedAnalysisRunId}
+              />
+            )}
 
-          {currentTab === 'researchWorkspace' && (
-            <ResearchWorkspace
-              initialSnapshotId={selectedSnapshotId}
-              selectedAnalysisRunId={selectedAnalysisRunId}
-              onSnapshotSelect={setSelectedSnapshotId}
-              onOpenLaborAnalytics={(analysisRunId) => {
-                setSelectedAnalysisRunId(analysisRunId);
-                setCurrentTab('caseResearch');
-              }}
-              onOpenDefenseAnalysis={(analysisRunId) => {
-                setSelectedAnalysisRunId(analysisRunId);
-                setCurrentTab('defenseReference');
-              }}
-              onOpenDataManagement={() => setCurrentTab('dataManagement')}
-            />
-          )}
+            {currentTab === 'researchWorkspace' && (
+              <ResearchWorkspace
+                initialSnapshotId={selectedSnapshotId}
+                selectedAnalysisRunId={selectedAnalysisRunId}
+                onSnapshotSelect={setSelectedSnapshotId}
+                onOpenLaborAnalytics={(analysisRunId) => {
+                  setSelectedAnalysisRunId(analysisRunId);
+                  setCurrentTab('caseResearch');
+                }}
+                onOpenDefenseAnalysis={(analysisRunId) => {
+                  setSelectedAnalysisRunId(analysisRunId);
+                  setCurrentTab('defenseReference');
+                }}
+                onOpenDataManagement={() => setCurrentTab('dataManagement')}
+              />
+            )}
 
-          {currentTab === 'dataManagement' && (
-            <DataManagement onDataChanged={refreshSummaryStats} />
-          )}
+            {currentTab === 'dataManagement' && (
+              <DataManagement onDataChanged={refreshSummaryStats} />
+            )}
 
-          {currentTab === 'goldAnnotation' && <GoldAnnotationWorkspace />}
+            {currentTab === 'goldAnnotation' && <GoldAnnotationWorkspace />}
 
-          {currentTab === 'settings' && <SettingsView onNavigateToGuide={() => setCurrentTab('userGuide')} />}
-          {currentTab === 'userGuide' && <UserGuideView onNavigate={(tab) => setCurrentTab(tab)} />}
+            {currentTab === 'settings' && <SettingsView onNavigateToGuide={() => setCurrentTab('userGuide')} />}
+            {currentTab === 'userGuide' && <UserGuideView onNavigate={(tab) => setCurrentTab(tab)} />}
+          </Suspense>
         </main>
       </div>
 
       {/* Case Detail Modal */}
       {selectedCase && (
-        <CaseDetailModal
-          caseItem={selectedCase}
-          onClose={() => setSelectedCase(null)}
-          onReparse={async (id) => {
-            await DataService.reparseCase(id);
-            const updated = await DataService.getCaseById(id);
-            if (updated) setSelectedCase(updated);
-            refreshSummaryStats();
-          }}
-        />
+        <Suspense fallback={null}>
+          <CaseDetailModal
+            caseItem={selectedCase}
+            onClose={() => setSelectedCase(null)}
+            onReparse={async (id) => {
+              await DataService.reparseCase(id);
+              const updated = await DataService.getCaseById(id);
+              if (updated) setSelectedCase(updated);
+              refreshSummaryStats();
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -41,7 +41,7 @@ describe('existing RawDocument reparse routing', () => {
     const reviewSource = readFileSync(new URL('../../src/components/LaborInfoReview.tsx', import.meta.url), 'utf8');
     const managementSource = readFileSync(new URL('../../src/components/DataManagement.tsx', import.meta.url), 'utf8');
     expect(managementSource).toContain("activeTab === 'quality' && <LaborInfoReview onDataChanged={onDataChanged} />");
-    for (const key of ['copy006', 'copy015', 'copy016', 'copy092', 'copy093', 'copy095']) {
+    for (const key of ['copy006', 'copy015', 'copy016', 'copy092', 'copy093', 'copy095'] as const) {
       expect(reviewSource).toContain(`dataManagement.reviewPanelUi.${key}`);
       expect(resources['zh-CN'].translation.dataManagement.reviewPanelUi[key]).toBeTruthy();
       expect(resources.en.translation.dataManagement.reviewPanelUi[key]).toBeTruthy();

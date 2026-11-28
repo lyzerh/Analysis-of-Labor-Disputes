@@ -66,14 +66,15 @@ export const resolveSemanticTaskForBenchmark = async (
   if (!isLlmAvailable(settings)) {
     throw new Error('当前 AI 服务 API Key 未配置或 AI 未启用');
   }
+  const apiKey = settings.apiKey!;
   const resolver = new GeminiSemanticResultResolver({
-    apiKey: settings.apiKey!,
+    apiKey,
     provider: SEMANTIC_LLM_PROVIDER,
     modelName: SEMANTIC_LLM_MODEL,
     promptVersion: SEMANTIC_RESULT_PROMPT_VERSION,
     timeoutMs: SEMANTIC_LLM_TIMEOUT_MS,
     maxOutputTokens: SEMANTIC_MAX_OUTPUT_TOKENS,
-    client: createBrowserXaiSemanticClient(settings.apiKey),
+    client: createBrowserXaiSemanticClient(apiKey),
   });
   return resolveUnresolvedSemanticTaskWithAudit(task, resolver);
 };

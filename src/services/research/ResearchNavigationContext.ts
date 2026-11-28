@@ -7,6 +7,7 @@ export const RESEARCH_PAGES = [
   'caseResearch',
   'defenseReference',
   'dataManagement',
+  'goldAnnotation',
   'settings',
   'userGuide',
 ] as const;

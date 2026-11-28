@@ -110,7 +110,7 @@ describe('Case Library filter contract', () => {
       analysisRecord('single-year', 'supported', { city: '佛山', year: 2020 }),
     ])).toMatchObject({ yearLabel: '2020', cityCount: 1 });
     expect(createCaseLibraryCoverage([
-      analysisRecord('no-year', 'supported', { city: null, year: null }),
+      analysisRecord('no-year', 'supported', { city: null as unknown as string, year: null }),
     ])).toMatchObject({ yearLabel: '—', cityCount: 0 });
   });
 
@@ -155,7 +155,7 @@ describe('Case Library filter contract', () => {
     expect(goldSource).toContain("t('gold.noCasesAvailable')");
     expect(goldSource).toContain("t('gold.localLibraryEmpty')");
     expect(goldSource).toContain("t('gold.allCasesAdded', { count: records.length })");
-    expect(goldSource).toMatch(/disabled[^>]*><option value="">\{addCaseAvailability/);
+    expect(goldSource).toMatch(/disabled[^>]*>\s*<option value="">\s*\{addCaseAvailability/);
     expect(goldSource).toContain('getAvailableGoldCaseRecords');
     expect(goldSource).toContain("t('gold.createFirst')");
   });

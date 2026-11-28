@@ -69,7 +69,7 @@ describe('Gold benchmark runner', () => {
     const current = record(claims);
     const annotationsForRun: GoldCaseAnnotation[] = [{
       id: 'gold-1::case-1', goldSetId: 'gold-1', caseId: 'case-1', updatedAt: '2026-09-22',
-      claimAnnotations: current.claims.map((claim, index) => ({
+      claimAnnotations: current.claims.map((claim: (typeof current.claims)[number], index: number) => ({
         claimId: claim.id,
         claimExtractionStatus: 'correct' as const,
         goldOutcome: 'supported' as const,

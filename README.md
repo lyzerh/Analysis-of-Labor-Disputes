@@ -138,7 +138,7 @@ npm run build
 npm run build:pages
 ```
 
-At the v0.6.0 milestone, automated verification passed **71 test files / 920 tests**, plus lint, production build and GitHub Pages build. This is an engineering regression result, not a legal-outcome accuracy claim. See the commands above for a fresh run on the current checkout.
+At the v0.7.0 milestone, automated verification passed **71 test files / 920 tests**, TypeScript `strict: true` + ESLint (`0` errors, enforced via PR CI), route-split production build (`381 kB` main entry JS), and GitHub Pages build. This is an engineering regression result, not a legal-outcome accuracy claim. See the commands above for a fresh run on the current checkout.
 
 ## Limitations and responsible use
 

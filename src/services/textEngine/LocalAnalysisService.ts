@@ -15,7 +15,6 @@ import {
   DecisionOutcome,
 } from '../../types';
 import { TextProcessor } from './TextProcessor';
-import { DocumentStructureRecognizer } from './DocumentStructureRecognizer';
 import { DisputeElementExtractor } from './DisputeElementExtractor';
 import { EmployerDefenseRecognizer } from './EmployerDefenseRecognizer';
 import { EvidenceRecognizer } from './EvidenceRecognizer';

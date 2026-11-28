@@ -1,5 +1,5 @@
 import { db } from '../../db';
-import { RawDocument, ArbitrationCase, CaseFilterOptions, DocumentContentType, LaborInfoCrawlTask } from '../../types';
+import { RawDocument, ArbitrationCase, CaseFilterOptions, DocumentTask, LaborInfoCrawlTask } from '../../types';
 import { ShenzhenArbitrationParser } from '../parser/ShenzhenArbitrationParser';
 import { LaborInfoParserAdapter } from '../parser/LaborInfoParserAdapter';
 import { ParserUtils } from '../parser/ParserUtils';
@@ -201,7 +201,7 @@ export class DataService {
   public static async importPdfDocument(
     file: File
   ): Promise<{ rawDoc: RawDocument; parsedCase: ArbitrationCase; isScanned: boolean }> {
-    let extractedText = '';
+    let extractedText: string;
     let isScanned = false;
 
     try {
@@ -219,7 +219,9 @@ export class DataService {
       for (let i = 1; i <= numPages; i++) {
         const page = await pdf.getPage(i);
         const textContent = await page.getTextContent();
-        const pageStr = textContent.items.map((item: any) => item.str || '').join(' ');
+        const pageStr = textContent.items
+          .map((item) => ('str' in item && typeof item.str === 'string' ? item.str : ''))
+          .join(' ');
         textParts.push(pageStr);
       }
 
@@ -230,9 +232,9 @@ export class DataService {
         isScanned = true;
         extractedText = `【PDF文件文本层提取提示】：该PDF文件（${file.name}，共${numPages}页）主要由扫描图像构成，当前本地引擎暂未提取到有效文本层。请转换为文本或HTML后再次导入。`;
       }
-    } catch (pdfErr: any) {
+    } catch (pdfErr: unknown) {
       console.warn('PDF Parsing warning:', pdfErr);
-      extractedText = `【PDF解析提示】：未能读取文字层 (${pdfErr.message || '格式异常'})。`;
+      extractedText = `【PDF解析提示】：未能读取文字层 (${(pdfErr instanceof Error ? pdfErr.message : '') || '格式异常'})。`;
       isScanned = true;
     }
 
@@ -268,7 +270,7 @@ export class DataService {
     page = 1,
     pageSize = 20
   ): Promise<{ items: ArbitrationCase[]; total: number; page: number; totalPages: number }> {
-    let collection = db.arbitrationCases.toCollection();
+    const collection = db.arbitrationCases.toCollection();
     let cases = await collection.toArray();
 
     // 1. 关键词过滤 (支持 AND / OR 表达式)
@@ -504,7 +506,7 @@ export class DataService {
   /**
    * 获取文书采集任务列表
    */
-  public static async getDocumentTasks(status?: string): Promise<any[]> {
+  public static async getDocumentTasks(status?: string): Promise<DocumentTask[]> {
     if (status && status !== 'all') {
       return await db.documentTasks.where('status').equals(status).reverse().sortBy('createdAt');
     }
@@ -548,10 +550,12 @@ export class DataService {
    * 导出采集清单为 CSV 字符串 (UTF-8 with BOM)
    * 格式：title,url,publishedAt,status
    */
-  public static exportTasksToCsv(tasks: any[]): string {
+  public static exportTasksToCsv(
+    tasks: Array<Pick<DocumentTask, 'title' | 'url' | 'publishedAt' | 'status'>>,
+  ): string {
     const header = 'title,url,publishedAt,status\n';
     const rows = tasks.map((t) => {
-      const escape = (val: any) => `"${String(val || '').replace(/"/g, '""')}"`;
+      const escape = (val: unknown) => `"${String(val || '').replace(/"/g, '""')}"`;
       return `${escape(t.title)},${escape(t.url)},${escape(t.publishedAt || '')},${escape(t.status || 'pending')}`;
     });
     return '\uFEFF' + header + rows.join('\n');
@@ -613,8 +617,8 @@ export class DataService {
         success: true,
         importedCount: parsed.data.arbitrationCases.length,
       };
-    } catch (err: any) {
-      throw new Error(`恢复失败: ${err.message}`);
+    } catch (err: unknown) {
+      throw new Error(`恢复失败: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
     }
   }
 

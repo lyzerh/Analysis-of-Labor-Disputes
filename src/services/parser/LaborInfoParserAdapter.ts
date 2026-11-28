@@ -264,7 +264,7 @@ export class LaborInfoParserAdapter {
   /**
    * 1. 基础信息抽取 (标题、法院、日期、层级、省份、城市、案号)
    */
-  private static extractBaseInfo(rawDoc: RawDocument, text: string, meta: Record<string, any>) {
+  private static extractBaseInfo(rawDoc: RawDocument, text: string, meta: NonNullable<RawDocument['sourceMetadata']>) {
     // 标题
     const caseTitle =
       rawDoc.title ||
@@ -308,7 +308,7 @@ export class LaborInfoParserAdapter {
     // 案号识别
     let caseNumber = meta.no || meta.case_number || meta.caseNumber || '';
     if (!caseNumber) {
-      const standardCaseNumber = text.match(/[（(〔\[]\s*(20\d\d)\s*[)）〕\]]\s*[\u4e00-\u9fa5]{1,8}\d{0,4}[\u4e00-\u9fa5]{1,5}[初终再申异执字第]?\s*\d+\s*号/);
+      const standardCaseNumber = text.match(/[（(〔[]\s*(20\d\d)\s*[)）〕\]]\s*[\u4e00-\u9fa5]{1,8}\d{0,4}[\u4e00-\u9fa5]{1,5}[初终再申异执字第]?\s*\d+\s*号/);
       if (standardCaseNumber) {
         caseNumber = standardCaseNumber[0].replace(/\s+/g, '');
       } else {
@@ -322,8 +322,8 @@ export class LaborInfoParserAdapter {
     let city = meta.city || '';
     if (!province || !city) {
       const location = CityResolver.resolveCity({ province, court, caseNumber, rawText: text });
-      if (!province) province = location.province;
-      if (!city) city = location.city;
+      if (!province && location.province) province = location.province;
+      if (!city && location.city) city = location.city;
     }
 
     
@@ -512,7 +512,7 @@ export class LaborInfoParserAdapter {
 
   private static cleanPartyName(name: string): string {
     return name
-      .replace(/[（\(].*?[）\)]/g, '')
+      .replace(/[（(].*?[）)]/g, '')
       .replace(/[,，。、：:].*$/g, '')
       .replace(/\s+/g, '')
       .trim();
@@ -541,7 +541,7 @@ export class LaborInfoParserAdapter {
 
   private static extractPartyIdentityCandidates(text: string): Array<{ label: string; name: string }> {
     const identityText = this.extractPartyIdentityText(text);
-    const rolePattern = /(?:^|[。；;\n\r）)号书])\s*(反诉原告|反诉被告|反诉人|原审原告|原审被告|被上诉人|上诉人|被申请人|申请人|被申诉人|申诉人|原告|被告|第三人)(?:[（(［\[].{0,60}?[）)］\]])?[：:\s]+([^，,。；;\n\r]+)/g;
+    const rolePattern = /(?:^|[。；;\n\r）)号书])\s*(反诉原告|反诉被告|反诉人|原审原告|原审被告|被上诉人|上诉人|被申请人|申请人|被申诉人|申诉人|原告|被告|第三人)(?:[（(［[].{0,60}?[）)］\]])?[：:\s]+([^，,。；;\n\r]+)/g;
     const candidates: Array<{ label: string; name: string }> = [];
     let match: RegExpExecArray | null;
     while ((match = rolePattern.exec(identityText)) !== null) {
@@ -2348,7 +2348,7 @@ export class LaborInfoParserAdapter {
     decisionText: string,
     claims: LaborInfoClaimItem[],
     parties: PartyRecognitionResult,
-    defenses: EmployerDefenseItem[]
+    _defenses: EmployerDefenseItem[]
   ): {
     employeeOutcome: LegalOutcomeType;
     employerOutcome: LegalOutcomeType;

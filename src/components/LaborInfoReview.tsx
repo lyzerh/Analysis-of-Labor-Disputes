@@ -6,10 +6,7 @@ import {
   CheckCircle2,
   AlertCircle,
   AlertTriangle,
-  Clock,
   Database,
-  Building,
-  Calendar,
   ShieldAlert,
   FileCheck,
   Search,
@@ -24,11 +21,7 @@ import {
   Check,
   X,
   ExternalLink,
-  ChevronRight,
-  Sparkles,
   Info,
-  Sliders,
-  HelpCircle,
 } from 'lucide-react';
 import {
   RawDocument,
@@ -65,7 +58,6 @@ export const LaborInfoReview: React.FC<LaborInfoReviewProps> = ({ onDataChanged 
 
   // 左侧文书全文搜索高亮
   const [searchKeyword, setSearchKeyword] = useState<string>('');
-  const [activeSectionAnchor, setActiveSectionAnchor] = useState<string | null>(null);
 
   // 右侧当前正在编辑的人工表单状态
   const [editEmployeeParty, setEditEmployeeParty] = useState<string>('');
@@ -82,6 +74,36 @@ export const LaborInfoReview: React.FC<LaborInfoReviewProps> = ({ onDataChanged 
   const [reparseProgress, setReparseProgress] = useState({ current: 0, total: 0 });
   const [reparseSummary, setReparseSummary] = useState<{ total: number; succeeded: number; failed: number; failures: Array<{ caseId: string; error: string }> } | null>(null);
   const [reparseError, setReparseError] = useState<string | null>(null);
+
+  // 根据 Parser 解析结果或已有人工审核记录初始化编辑表单
+  const initializeForm = (
+    docId: string,
+    parsed?: LaborInfoParsedResult,
+    savedReview?: ParserReviewRecord
+  ) => {
+    if (!parsed) return;
+
+    if (savedReview && savedReview.reviewerChanges) {
+      const changes = savedReview.reviewerChanges;
+      setEditEmployeeParty(changes.employeeParty ?? parsed.employeeParty ?? '');
+      setEditEmployerParty(changes.employerParty ?? parsed.employerParty ?? '');
+      setEditOverallResult(changes.applicantOutcome ?? changes.overallResult ?? parsed.applicantOutcome ?? parsed.overallResult);
+      setEditClaims(changes.claims ? JSON.parse(JSON.stringify(changes.claims)) : JSON.parse(JSON.stringify(parsed.claims)));
+      setEditDefenses(changes.employerDefenses ? JSON.parse(JSON.stringify(changes.employerDefenses)) : JSON.parse(JSON.stringify(parsed.employerDefenses)));
+      setEditEvidence(changes.evidence ? JSON.parse(JSON.stringify(changes.evidence)) : JSON.parse(JSON.stringify(parsed.evidence)));
+      setEditReviewStatus(savedReview.reviewStatus);
+      setEditCustomNotes(changes.customNotes || '');
+    } else {
+      setEditEmployeeParty(parsed.employeeParty || '');
+      setEditEmployerParty(parsed.employerParty || '');
+      setEditOverallResult(parsed.applicantOutcome ?? parsed.overallResult);
+      setEditClaims(JSON.parse(JSON.stringify(parsed.claims || [])));
+      setEditDefenses(JSON.parse(JSON.stringify(parsed.employerDefenses || [])));
+      setEditEvidence(JSON.parse(JSON.stringify(parsed.evidence || [])));
+      setEditReviewStatus('pending');
+      setEditCustomNotes('');
+    }
+  };
 
   // 加载数据
   const loadData = async () => {
@@ -156,36 +178,6 @@ export const LaborInfoReview: React.FC<LaborInfoReviewProps> = ({ onDataChanged 
     }
   };
 
-  // 根据 Parser 解析结果或已有人工审核记录初始化编辑表单
-  const initializeForm = (
-    docId: string,
-    parsed?: LaborInfoParsedResult,
-    savedReview?: ParserReviewRecord
-  ) => {
-    if (!parsed) return;
-
-    if (savedReview && savedReview.reviewerChanges) {
-      const changes = savedReview.reviewerChanges;
-      setEditEmployeeParty(changes.employeeParty ?? parsed.employeeParty ?? '');
-      setEditEmployerParty(changes.employerParty ?? parsed.employerParty ?? '');
-      setEditOverallResult(changes.applicantOutcome ?? changes.overallResult ?? parsed.applicantOutcome ?? parsed.overallResult);
-      setEditClaims(changes.claims ? JSON.parse(JSON.stringify(changes.claims)) : JSON.parse(JSON.stringify(parsed.claims)));
-      setEditDefenses(changes.employerDefenses ? JSON.parse(JSON.stringify(changes.employerDefenses)) : JSON.parse(JSON.stringify(parsed.employerDefenses)));
-      setEditEvidence(changes.evidence ? JSON.parse(JSON.stringify(changes.evidence)) : JSON.parse(JSON.stringify(parsed.evidence)));
-      setEditReviewStatus(savedReview.reviewStatus);
-      setEditCustomNotes(changes.customNotes || '');
-    } else {
-      setEditEmployeeParty(parsed.employeeParty || '');
-      setEditEmployerParty(parsed.employerParty || '');
-      setEditOverallResult(parsed.applicantOutcome ?? parsed.overallResult);
-      setEditClaims(JSON.parse(JSON.stringify(parsed.claims || [])));
-      setEditDefenses(JSON.parse(JSON.stringify(parsed.employerDefenses || [])));
-      setEditEvidence(JSON.parse(JSON.stringify(parsed.evidence || [])));
-      setEditReviewStatus('pending');
-      setEditCustomNotes('');
-    }
-  };
-
   // 重置回 Parser 初始提取状态
   const handleResetToParserDefault = () => {
     const currentDoc = rawDocs[selectedDocIndex];
@@ -248,7 +240,11 @@ export const LaborInfoReview: React.FC<LaborInfoReviewProps> = ({ onDataChanged 
   };
 
   // 诉求列表操作
-  const handleClaimChange = (index: number, field: keyof LaborInfoClaimItem, value: any) => {
+  const handleClaimChange = <K extends keyof LaborInfoClaimItem>(
+    index: number,
+    field: K,
+    value: LaborInfoClaimItem[K],
+  ) => {
     setEditClaims((prev) => {
       const updated = [...prev];
       updated[index] = { ...updated[index], [field]: value };
@@ -308,7 +304,6 @@ export const LaborInfoReview: React.FC<LaborInfoReviewProps> = ({ onDataChanged 
   const currentDoc: RawDocument | undefined = rawDocs[selectedDocIndex];
   const currentParsed: LaborInfoParsedResult | undefined = currentDoc ? parsedMap[currentDoc.id] : undefined;
   const currentEvaluation: ParserEvaluationReport | undefined = currentDoc ? evalMap[currentDoc.id] : undefined;
-  const currentSavedReview: ParserReviewRecord | undefined = currentDoc ? reviewMap[currentDoc.id] : undefined;
 
   // 聚合统计指标 (默认 10 份或全部已入库工劳网案件)
   const batchSummary = useMemo(() => {
@@ -824,7 +819,7 @@ export const LaborInfoReview: React.FC<LaborInfoReviewProps> = ({ onDataChanged 
                         {/* 提出方 */}
                         <select
                           value={claim.claimant}
-                          onChange={(e) => handleClaimChange(idx, 'claimant', e.target.value)}
+                          onChange={(e) => handleClaimChange(idx, 'claimant', e.target.value as LaborInfoClaimItem['claimant'])}
                           className="px-2 py-1.5 text-2xs bg-slate-50 border border-slate-200 rounded-md text-slate-700"
                         >
                           <option value="employee">{t('dataManagement.reviewPanelUi.copy072')}</option>

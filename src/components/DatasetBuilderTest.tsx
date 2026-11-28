@@ -7,35 +7,20 @@ import {
   CheckCircle2,
   AlertTriangle,
   FileCheck,
-  Building2,
   MapPin,
   Tag,
   ShieldCheck,
   Search,
   Filter,
   RefreshCw,
-  Eye,
   X,
   Copy,
   Check,
-  Scale,
   Sparkles,
-  ArrowRight,
-  Info,
-  Calendar,
-  User,
-  Building,
-  ShieldAlert,
-  FileText,
-  HelpCircle,
-  BarChart3,
 } from 'lucide-react';
 import {
-  RawDocument,
   AnalysisCaseRecord,
   DatasetBuildSummary,
-  ReviewStatus,
-  LegalOutcomeType,
 } from '../types';
 import { DataService } from '../services/data/dataService';
 import { ReviewStorageService } from '../services/data/ReviewStorageService';
@@ -43,7 +28,6 @@ import { LaborCaseDatasetBuilder, PRD_CITIES } from '../services/dataset/LaborCa
 
 export const DatasetBuilderTest: React.FC = () => {
   const { t } = useTranslation();
-  const [rawDocs, setRawDocs] = useState<RawDocument[]>([]);
   const [records, setRecords] = useState<AnalysisCaseRecord[]>([]);
   const [summary, setSummary] = useState<DatasetBuildSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -61,7 +45,6 @@ export const DatasetBuilderTest: React.FC = () => {
     setIsLoading(true);
     try {
       const allDocs = await DataService.getLaborInfoRawDocuments(100);
-      setRawDocs(allDocs);
       
       // 全局强制重新解析以应用最新的 Parser
       const pipelineResult = await LaborAnalysisPipeline.runPipeline({ forceReparse: true });
@@ -462,7 +445,7 @@ export const DatasetBuilderTest: React.FC = () => {
             {filteredRecords.length === 0 ? (
               <div className="py-12 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">{t('dataManagement.datasetBuilderUi.copy050')}{' '}</div>
             ) : (
-              filteredRecords.map((r, idx) => {
+              filteredRecords.map((r) => {
                 const isSelected = activeRecord?.caseId === r.caseId;
 
                 return (

@@ -47,9 +47,9 @@ export function normalizeResearchGeographicScope(scope?: ResearchGeographicScope
 
 export function resolveResearchGeography(item: GeographicRecord): { province: string; city: string } {
   const resolved = CityResolver.resolveCity({
-    province: item.province,
-    court: item.court,
-    caseNumber: item.caseNumber,
+    province: item.province ?? undefined,
+    court: item.court ?? undefined,
+    caseNumber: item.caseNumber ?? undefined,
   });
   return {
     province: normalizeResearchProvince(resolved.province ?? item.province),

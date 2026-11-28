@@ -50,7 +50,7 @@ export class DocumentStructureRecognizer {
     let claims: string[] | null = null;
     if (sections.claims) {
       const splitClaims = sections.claims
-        .split(/(?:[1-9一二三四五六七八九十][、\.：:]|\n)/)
+        .split(/(?:[1-9一二三四五六七八九十][、.：:]|\n)/)
         .map((c) => c.trim())
         .filter((c) => c.length >= 4 && !c.startsWith('仲裁请求'));
       if (splitClaims.length > 0) {

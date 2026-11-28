@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { JudgmentTranslationReader } from './JudgmentTranslationReader';
-import { AnalysisCaseRecord, OutcomeResolutionDiagnostic, OutcomeReviewItem } from '../types';
+import { AnalysisCaseRecord, OutcomeReviewItem } from '../types';
 import { Search, FileText, AlertCircle, X } from 'lucide-react';
 import { LaborAnalysisPipeline } from '../services/data/LaborAnalysisPipeline';
 import { getClaimOwnershipPresentation, getOutcomePresentation, getPartyOutcomePresentations } from '../services/outcome/OutcomePresentation';
@@ -410,11 +410,11 @@ export const CaseAnalysisView: React.FC<CaseAnalysisViewProps> = ({ records: ini
                   </h4>
                   <div className="text-xs text-slate-500 mt-1 flex gap-2">
                     <span>{record.city}</span>
-                    <span>{record.arbitrationCommittee || record.court}</span>
+                    <span>{record.court}</span>
                     <span>{record.year}</span>
                   </div>
                   <div className="flex gap-1 flex-wrap mt-1.5">
-                    {Array.isArray(record.disputeType) ? record.disputeType.slice(0, 2).map((dt: any, i: number) => (
+                    {Array.isArray(record.disputeType) ? record.disputeType.slice(0, 2).map((dt: string, i: number) => (
                       <span key={i} className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px]">
                         {getDisputeTypeLabel(dt, t)}
                       </span>
@@ -464,7 +464,7 @@ export const CaseAnalysisView: React.FC<CaseAnalysisViewProps> = ({ records: ini
                         <div className="bg-white p-3 rounded-xl border border-slate-200 text-xs space-y-2">
                           <div className="flex"><span className="text-slate-500 min-w-[5rem]">{' '}{t('finalUi.caseAnalysis.copy016')}{' '}</span><span className="font-medium text-slate-900">{formatCaseNumber(record.caseNumber)}</span></div>
                           <div className="flex"><span className="text-slate-500 min-w-[5rem]">{' '}{t('finalUi.caseAnalysis.copy017')}{' '}</span><span className="font-medium text-slate-900">{formatCaseDate(record.date)}</span></div>
-                          <div className="flex"><span className="text-slate-500 min-w-[5rem]">{' '}{t('finalUi.caseAnalysis.copy018')}{' '}</span><span className="font-medium text-slate-900">{record.arbitrationCommittee || record.court || t('finalUi.caseAnalysisExtras.unknown')}</span></div>
+                          <div className="flex"><span className="text-slate-500 min-w-[5rem]">{' '}{t('finalUi.caseAnalysis.copy018')}{' '}</span><span className="font-medium text-slate-900">{record.court || t('finalUi.caseAnalysisExtras.unknown')}</span></div>
                           <div className="flex"><span className="text-slate-500 min-w-[5rem]">{' '}{t('finalUi.caseAnalysis.copy019')}{' '}</span><span className="font-medium text-slate-900">{formatPartyName(record.employeeParty)}</span></div>
                           <div className="flex"><span className="text-slate-500 min-w-[5rem]">{' '}{t('finalUi.caseAnalysis.copy020')}{' '}</span><span className="font-medium text-slate-900">{formatPartyName(record.employerParty)}</span></div>
                           <div className="flex"><span className="text-slate-500 min-w-[5rem]">{' '}{t('finalUi.caseAnalysis.copy021')}{' '}</span><span className="font-medium text-slate-900">{getCaseLevelLabel(record.caseLevel, t)}</span></div>
@@ -510,7 +510,7 @@ export const CaseAnalysisView: React.FC<CaseAnalysisViewProps> = ({ records: ini
                                 const presentation = getOutcomePresentation(claim.supportStatus);
                                 const ownership = getClaimOwnershipPresentation(claim, record);
                                 const diagnostic = selectedDiagnostics.find((item) => item.claimId === claim.id);
-                                const isFocused = selectedReviewItem?.claimId === claim.id && selectedReviewItem.caseId === record.caseId;
+                                const isFocused = selectedReviewItem?.claimId === claim.id && selectedReviewItem?.caseId === record.caseId;
                                 return (
                                   <div key={idx} className={`bg-white border p-2.5 rounded-lg text-xs flex justify-between items-start gap-2 ${isFocused ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-slate-200'}`}>
                                     <div className="text-slate-800 leading-relaxed">
@@ -555,12 +555,15 @@ export const CaseAnalysisView: React.FC<CaseAnalysisViewProps> = ({ records: ini
                             {' '}{t('finalUi.caseAnalysis.copy035')}{' '}</div>
                           {Array.isArray(record.employerDefenses) && record.employerDefenses.length > 0 ? (
                             <div className="space-y-2">
-                              {record.employerDefenses.map((def: any, idx: number) => (
-                                <div key={idx} className="bg-emerald-50 border border-emerald-100 p-2.5 rounded-lg text-xs space-y-1">
-                                  <div className="font-bold text-emerald-900">{getDefenseTypeLabel(def.defenseType || def.type, t)}</div>
-                                  <CollapsibleText text={def.matchedText || def.text} collapsedLines={4} className="text-slate-700 leading-relaxed" />
-                                </div>
-                              ))}
+                              {record.employerDefenses.map((def, idx: number) => {
+                                const legacyDef = def as typeof def & { type?: string; text?: string };
+                                return (
+                                  <div key={idx} className="bg-emerald-50 border border-emerald-100 p-2.5 rounded-lg text-xs space-y-1">
+                                    <div className="font-bold text-emerald-900">{getDefenseTypeLabel(def.defenseType || legacyDef.type || '', t)}</div>
+                                    <CollapsibleText text={def.matchedText || legacyDef.text || ''} collapsedLines={4} className="text-slate-700 leading-relaxed" />
+                                  </div>
+                                );
+                              })}
                             </div>
                           ) : (
                             <div className="text-xs text-slate-400 italic bg-slate-50 p-3 rounded-xl border border-slate-100">{' '}{t('finalUi.caseAnalysis.copy023')}{' '}</div>
@@ -577,13 +580,16 @@ export const CaseAnalysisView: React.FC<CaseAnalysisViewProps> = ({ records: ini
                           <div className="text-[10px] font-bold text-slate-500 mb-2 uppercase tracking-wider">{' '}{t('finalUi.caseAnalysis.copy039')}{' '}</div>
                           {Array.isArray(record.evidence) && record.evidence.length > 0 ? (
                             <ul className="list-disc list-inside text-xs text-slate-700 space-y-1">
-                              {record.evidence.map((ev: any, idx: number) => (
-                                <li key={idx}>
-                                  <span className="font-medium text-slate-900">【{evidenceProviderLabel(ev.provider)}】</span>
-                                  <span className="ml-1">{getEvidenceTypeLabel(ev.name || ev.type, t)}：</span>
-                                  <CollapsibleText text={ev.matchedText || ev.text} collapsedLines={4} className="mt-0.5" />
-                                </li>
-                              ))}
+                              {record.evidence.map((ev, idx: number) => {
+                                const legacyEv = ev as typeof ev & { type?: string; text?: string };
+                                return (
+                                  <li key={idx}>
+                                    <span className="font-medium text-slate-900">【{evidenceProviderLabel(ev.provider)}】</span>
+                                    <span className="ml-1">{getEvidenceTypeLabel(ev.name || legacyEv.type || '', t)}：</span>
+                                    <CollapsibleText text={ev.matchedText || legacyEv.text || ''} collapsedLines={4} className="mt-0.5" />
+                                  </li>
+                                );
+                              })}
                             </ul>
                           ) : (
                             <div className="text-xs text-slate-400">{' '}{t('finalUi.caseAnalysis.copy023')}{' '}</div>

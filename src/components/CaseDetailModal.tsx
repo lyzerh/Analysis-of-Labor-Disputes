@@ -4,19 +4,14 @@ import { JudgmentTranslationReader } from './JudgmentTranslationReader';
 import {
   X,
   FileText,
-  ShieldCheck,
   Calendar,
   Building2,
   Users,
   Award,
-  BookOpen,
-  Tag,
   AlertCircle,
-  Code,
   Layers,
   ChevronRight,
   ShieldAlert,
-  Search,
 } from 'lucide-react';
 import { ArbitrationCase, RawDocument, SimilarCaseResult } from '../types';
 import { DataService } from '../services/data/dataService';
@@ -34,7 +29,7 @@ interface CaseDetailModalProps {
 export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
   caseItem,
   onClose,
-  onReparse,
+  onReparse: _onReparse,
 }) => {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<'structured' | 'profile'>('profile');

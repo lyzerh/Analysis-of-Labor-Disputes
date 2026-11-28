@@ -4,7 +4,6 @@ import { LaborAnalysisPipeline } from '../data/LaborAnalysisPipeline';
 import {
   LaborInfoCrawlParams,
   LaborInfoCrawlTask,
-  LaborInfoCrawlSummary,
   CrawlLogEntry,
   DocumentMetadata,
   RawDocument,
@@ -202,7 +201,7 @@ export class LaborInfoCrawler {
           total: number;
           page: number;
           perPage: number;
-          rawResponse?: any;
+          rawResponse?: { meta?: { total_pages?: number; total_count?: number } };
         };
 
         try {
@@ -219,7 +218,7 @@ export class LaborInfoCrawler {
               }),
             `搜索第 ${task.currentPage} 页`
           );
-        } catch (searchErr: any) {
+        } catch (searchErr: unknown) {
           // 判断是否遭遇限流 / 403 / 429
           if (this.isRateLimitError(searchErr)) {
             task.status = 'paused';
@@ -233,7 +232,7 @@ export class LaborInfoCrawler {
 
           // 常规不可恢复错误
           task.status = 'failed';
-          task.errorMessage = searchErr.message || '检索接口发生不可恢复异常';
+          task.errorMessage = (searchErr instanceof Error ? searchErr.message : '') || '检索接口发生不可恢复异常';
           task.updatedAt = new Date().toISOString();
           await this.persistAndNotifyTask();
           this.addLog('error', `检索第 ${task.currentPage} 页失败: ${task.errorMessage}`);
@@ -299,7 +298,7 @@ export class LaborInfoCrawler {
               () => this.adapter.fetchCaseDetail(meta.sourceId, meta),
               `获取文书详情 ${meta.sourceId}`
             );
-          } catch (detailErr: any) {
+          } catch (detailErr: unknown) {
             if (this.isRateLimitError(detailErr)) {
               task.status = 'paused';
               task.rateLimited = true;
@@ -311,7 +310,7 @@ export class LaborInfoCrawler {
             }
 
             task.failed++;
-            this.addLog('error', `下载案件 ${meta.sourceId} 详情失败: ${detailErr.message}`);
+            this.addLog('error', `下载案件 ${meta.sourceId} 详情失败: ${detailErr instanceof Error ? detailErr.message : String(detailErr)}`);
             await this.persistAndNotifyTask();
             continue;
           }
@@ -364,9 +363,9 @@ export class LaborInfoCrawler {
               task.failed++;
               this.addLog('error', `保存入库失败: ${saveResult.reason || '未知原因'}`);
             }
-          } catch (saveErr: any) {
+          } catch (saveErr: unknown) {
             task.failed++;
-            this.addLog('error', `写入本地数据库失败: ${saveErr.message}`);
+            this.addLog('error', `写入本地数据库失败: ${saveErr instanceof Error ? saveErr.message : String(saveErr)}`);
           }
 
           task.updatedAt = new Date().toISOString();
@@ -406,10 +405,10 @@ export class LaborInfoCrawler {
         await this.persistAndNotifyTask();
         await this.sleep(this.searchDelayMs);
       }
-    } catch (unexpectedErr: any) {
+    } catch (unexpectedErr: unknown) {
       console.error('Crawl unexpected error:', unexpectedErr);
       task.status = 'failed';
-      task.errorMessage = unexpectedErr.message || '未知调度异常';
+      task.errorMessage = (unexpectedErr instanceof Error ? unexpectedErr.message : '') || '未知调度异常';
       task.updatedAt = new Date().toISOString();
       await this.persistAndNotifyTask();
       this.addLog('error', `任务出现全局异常: ${task.errorMessage}`);
@@ -420,11 +419,11 @@ export class LaborInfoCrawler {
    * 带递增退避重试的执行器
    */
   private async executeWithRetry<T>(fn: () => Promise<T>, actionName: string): Promise<T> {
-    let lastError: any = null;
+    let lastError: unknown = null;
     for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
       try {
         return await fn();
-      } catch (err: any) {
+      } catch (err: unknown) {
         lastError = err;
         if (this.isRateLimitError(err)) {
           // 限流错误不进行盲目重试，直接抛出交由调度器暂停
@@ -444,10 +443,11 @@ export class LaborInfoCrawler {
   /**
    * 检查是否属于数据源限流/封禁/安全拦截特征
    */
-  private isRateLimitError(err: any): boolean {
+  private isRateLimitError(err: unknown): boolean {
     if (!err) return false;
-    const msg = String(err.message || err.statusText || err).toLowerCase();
-    const status = err.statusCode || err.status;
+    const candidate = err as { message?: string; statusText?: string; statusCode?: number; status?: number };
+    const msg = String(candidate.message || candidate.statusText || err).toLowerCase();
+    const status = candidate.statusCode || candidate.status;
 
     if (status === 403 || status === 429) return true;
     if (
@@ -468,7 +468,7 @@ export class LaborInfoCrawler {
   /**
    * 记录实时运行日志
    */
-  private addLog(level: 'info' | 'success' | 'warn' | 'error', message: string, details?: any) {
+  private addLog(level: 'info' | 'success' | 'warn' | 'error', message: string, details?: unknown) {
     if (!this.currentTask) return;
 
     const timeStr = new Date().toLocaleTimeString();

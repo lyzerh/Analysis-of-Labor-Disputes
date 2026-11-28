@@ -2,6 +2,29 @@
 
 All notable changes to LawLens are documented here.
 
+## [v0.7.0] - 2026-11-28
+
+Engineering quality, type-safety, build-splitting, and CI hardening release. No legal-domain or analytics behavior was altered; all 71 test suites (920 tests) continue to pass unchanged in semantics.
+
+### Added
+
+- **TypeScript strict mode:** Enabled `"strict": true` in `tsconfig.json` and added React 19 type definitions (`@types/react`, `@types/react-dom`), resolving all strict-mode type checks across `src/`, `server.ts`, and `tests/` (`0` errors).
+- **ESLint flat config and CI gate:** Added `eslint.config.js` (`@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals`) and updated `npm run lint` to run both `tsc --noEmit` and `eslint src server.ts`, enforcing `@typescript-eslint/no-explicit-any` and `@typescript-eslint/no-unused-vars` as errors (`0` errors, `30` React Hooks warnings).
+- **GitHub Actions PR CI:** Added `.github/workflows/ci.yml` running `npm ci`, `npm run lint`, `npm test`, `npm run build`, and `npm run build:pages` on pushes and pull requests to `main`.
+- **Shared browser client and storage utilities:** Added `src/services/semantic/OpenAICompatibleBrowserClient.ts` (shared strictly typed base for the xAI, DeepSeek, and OpenRouter browser clients) and `src/utils/versionedLocalStorage.ts` (shared safe JSON persistence helper for versioned semantic and Gold stores).
+- **Formatting and line-ending guardrails:** Added `.gitattributes`, `.prettierrc.json`, and `.prettierignore`, normalized repository source files to LF, and formatted seven previously single-line/minified source files for readable diffs.
+
+### Changed
+
+- **Route-level code splitting and vendor chunking:** Converted the 9 workspace views and `CaseDetailModal` in `src/App.tsx` to `React.lazy` + `Suspense`, and configured `manualChunks` in `vite.config.ts`. Reduced the main client entry JS bundle from `1,422.70 kB` (gzip `396.51 kB`) to `381.02 kB` (gzip `123.84 kB`, `-73.2%`), eliminating Vite `>500 kB` chunk warnings.
+- **Deduplicated semantic clients and versioned stores:** Refactored `BrowserXaiSemanticClient.ts`, `BrowserDeepSeekSemanticClient.ts`, and `BrowserOpenRouterSemanticClient.ts` to delegate to `OpenAICompatibleBrowserClient.ts` (net `-248` lines), and migrated five versioned semantic/Gold storage modules to `versionedLocalStorage.ts`.
+- **Error-cause and static-analysis hardening:** Removed `// @ts-nocheck` from `src/main.tsx`, fixed React Hook declaration-order and purity issues (`LaborInfoReview.tsx`, `SettingsView.tsx`, `LaborInfoApiTest.tsx`), preserved error `{ cause }` on rethrows, replaced all explicit `any` usages in `src/` and `server.ts` with concrete types, and cleared unused imports/variables.
+
+### Removed
+
+- **Dead unreferenced modules:** Deleted 9 zero-reference legacy files (~4,500 lines): `AnalyticsView.tsx`, `CaseDatabase.tsx`, `Dashboard.tsx`, `DataQuality.tsx`, `LocalAnalysisCenter.tsx`, `Navbar.tsx`, `SyncCenter.tsx`, `MockLegalAIService.ts`, and `SyncService.ts`.
+- **Unused dependencies:** Uninstalled unused `motion` and `autoprefixer`; applied non-breaking `npm audit fix` updates (resolving production high/critical advisories in `vite`, `body-parser`, `proxy-addr`, and `source-map-js`).
+
 ## [v0.6.0] - 2026-11-28
 
 ### Added

@@ -1,21 +1,13 @@
 import React from 'react';
 import {
-  LayoutDashboard,
   Database,
-  UploadCloud,
-  RefreshCw,
-  ShieldCheck,
   BarChart3,
   HardDrive,
   Settings,
   Scale,
-  Globe,
-  Layers,
   ShieldAlert,
-  DownloadCloud,
   FileCheck2,
   FolderKanban,
-  CheckCircle2,
   FlaskConical,
 } from 'lucide-react';
 import { isLlmAvailable, useLlmRuntimeSettings } from '../services/semantic/LlmRuntimeSettings';
@@ -55,8 +47,8 @@ interface NavGroup {
 export const Sidebar: React.FC<SidebarProps> = ({
   currentTab,
   onSelectTab,
-  caseCount,
-  qualityAvg,
+  caseCount: _caseCount,
+  qualityAvg: _qualityAvg,
   isOpenMobile,
   onCloseMobile,
 }) => {

@@ -238,11 +238,12 @@ app.post("/api/fetch-document", async (req, res) => {
       html,
       responseHeaders,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     clearTimeout(timeoutId);
     const durationMs = Date.now() - startMs;
-    const errCode = error?.code || "";
-    console.error(`[ServerFetch] [${requestStartTime}] (${durationMs}ms) ${errCode || error?.name || "Error"}: ${error?.message || "unknown"}`);
+    const candidate = error as { code?: string; name?: string; message?: string };
+    const errCode = candidate?.code || "";
+    console.error(`[ServerFetch] [${requestStartTime}] (${durationMs}ms) ${errCode || candidate?.name || "Error"}: ${candidate?.message || "unknown"}`);
 
     if (errCode === "DOMAIN_NOT_ALLOWED") {
       return res.status(403).json({
@@ -258,7 +259,7 @@ app.post("/api/fetch-document", async (req, res) => {
         message: "目标文档体积超过服务端允许上限",
       });
     }
-    const isTimeout = error?.name === "AbortError" || errCode === "ETIMEDOUT";
+    const isTimeout = candidate?.name === "AbortError" || errCode === "ETIMEDOUT";
     return res.status(isTimeout ? 504 : 502).json({
       success: false,
       errorType: isTimeout ? "CONNECTION_TIMEOUT" : "FETCH_FAILED",

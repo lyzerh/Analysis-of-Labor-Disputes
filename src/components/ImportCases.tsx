@@ -8,7 +8,6 @@ import {
   CheckCircle,
   AlertCircle,
   Play,
-  RotateCcw,
   Sparkles,
   ArrowRight,
   ShieldAlert,
@@ -89,8 +88,8 @@ export const ImportCases: React.FC<ImportCasesProps> = ({
       if (scanPdfCount > 0) msg += ` ${t('dataManagement.importUi.scannedPdf', { count: scanPdfCount })}`;
       setNotice({ type: 'success', message: msg });
       onImportComplete?.();
-    } catch (err: any) {
-      setNotice({ type: 'error', message: t('dataManagement.importUi.importFailed', { message: err.message }) });
+    } catch (err: unknown) {
+      setNotice({ type: 'error', message: t('dataManagement.importUi.importFailed', { message: err instanceof Error ? err.message : String(err) }) });
     } finally {
       setProcessing(false);
     }
@@ -121,8 +120,8 @@ export const ImportCases: React.FC<ImportCasesProps> = ({
       setPastedContent('');
       setPastedTitle('');
       onImportComplete?.();
-    } catch (err: any) {
-      setNotice({ type: 'error', message: t('dataManagement.importUi.parseFailed', { message: err.message }) });
+    } catch (err: unknown) {
+      setNotice({ type: 'error', message: t('dataManagement.importUi.parseFailed', { message: err instanceof Error ? err.message : String(err) }) });
     } finally {
       setProcessing(false);
     }
@@ -152,8 +151,8 @@ export const ImportCases: React.FC<ImportCasesProps> = ({
         message: t('dataManagement.importUi.demoLoaded', { count: newCases.length }),
       });
       onImportComplete?.();
-    } catch (err: any) {
-      setNotice({ type: 'error', message: t('dataManagement.importUi.demoLoadFailed', { message: err.message }) });
+    } catch (err: unknown) {
+      setNotice({ type: 'error', message: t('dataManagement.importUi.demoLoadFailed', { message: err instanceof Error ? err.message : String(err) }) });
     } finally {
       setProcessing(false);
     }

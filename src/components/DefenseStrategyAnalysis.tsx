@@ -4,22 +4,14 @@ import {
   ShieldCheck,
   FileCheck,
   Scale,
-  Sparkles,
   Layers,
   Grid,
-  RefreshCw,
   X,
   Copy,
   Check,
   ChevronRight,
-  TrendingUp,
   AlertTriangle,
   FolderOpen,
-  Info,
-  Building2,
-  Calendar,
-  User,
-  Filter,
   CheckCircle2,
   FileX,
   MessageSquareWarning,
@@ -27,10 +19,6 @@ import {
 import {
   AnalysisCaseRecord,
   DefenseAnalysisReport,
-  DefenseStrategyEnhancedItem,
-  FailedDefenseAnalysisItem,
-  EvidenceCombinationItem,
-  EvidenceAnalyticsItem,
   DisputeDefenseMatrixCell,
   AnalysisRun,
 } from '../types';
@@ -749,7 +737,6 @@ export const DefenseStrategyAnalysis: React.FC<DefenseStrategyAnalysisProps> = (
                       }
 
                       const rate = cell.employerSupportRate;
-                      const hasSupported = cell.employerSupportedCount > 0;
 
                       return (
                         <td

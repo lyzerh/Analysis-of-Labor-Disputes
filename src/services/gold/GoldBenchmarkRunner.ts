@@ -91,8 +91,9 @@ const isBenchmarkClaimEligible = (
   record: AnalysisCaseRecord,
   claim: NonNullable<AnalysisCaseRecord['claims']>[number],
   gold: GoldCaseAnnotation['claimAnnotations'][number] | undefined,
-): boolean => hasBenchmarkGoldFields(claim, gold)
-  && identityStatusFor(record, claim.id || '', gold.claimIdentityHash) === 'verified';
+): boolean => Boolean(gold)
+  && hasBenchmarkGoldFields(claim, gold)
+  && identityStatusFor(record, claim.id || '', gold?.claimIdentityHash) === 'verified';
 
 const snapshotClaimIsEligible = (claim: BenchmarkGoldSnapshotClaim): boolean => claim.claimAnalysisScope === 'substantive'
   && claim.claimExtractionStatus === 'correct'
@@ -160,9 +161,9 @@ export const getEligibleGoldClaims = (
     const annotation = annotations.find((item) => item.goldSetId === goldSet.id && item.caseId === caseId);
     return (record.claims || []).flatMap((claim) => {
       const gold = goldAnnotationForClaim(record, annotation, claim);
-      if (!isBenchmarkClaimEligible(record, claim, gold)) return [];
-      const identity = claimIdentityFields(record, claim.id || '');
-      const frozenGoldIdentity = frozenGoldIdentityFor(record, claim.id || '', gold);
+      if (!gold || !claim.id || !isBenchmarkClaimEligible(record, claim, gold)) return [];
+      const identity = claimIdentityFields(record, claim.id);
+      const frozenGoldIdentity = frozenGoldIdentityFor(record, claim.id, gold);
       return [{
         caseId,
         caseName: record.title || caseId,
@@ -199,7 +200,7 @@ export const getGoldBenchmarkEligibilitySummary = (
     const annotation = annotations.find((item) => item.goldSetId === goldSet.id && item.caseId === caseId);
     (record.claims || []).forEach((claim) => {
       const gold = goldAnnotationForClaim(record, annotation, claim);
-      if (!hasBenchmarkGoldFields(claim, gold)) return;
+      if (!gold || !hasBenchmarkGoldFields(claim, gold)) return;
       const status = identityStatusFor(record, claim.id || '', gold.claimIdentityHash);
       if (status === 'verified') summary.eligible += 1;
       else if (status === 'legacy_unverified') summary.skippedLegacyUnverified += 1;

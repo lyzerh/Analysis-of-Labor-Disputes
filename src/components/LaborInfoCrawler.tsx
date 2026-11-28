@@ -5,31 +5,19 @@ import {
   Pause,
   Square,
   RefreshCw,
-  Layers,
   CheckCircle2,
-  AlertTriangle,
-  XCircle,
   Clock,
   Terminal,
   Filter,
   Calendar,
-  Building,
-  Scale,
   Trash2,
-  ChevronRight,
   ShieldAlert,
-  ArrowRight,
-  Sparkles,
   Cpu,
-  BarChart3,
   Check,
 } from 'lucide-react';
 import {
   LaborInfoCrawlParams,
   LaborInfoCrawlTask,
-  CrawlLogEntry,
-  LaborInfoCrawlSummary,
-  PipelineMode,
 } from '../types';
 import { LaborInfoCrawler } from '../services/dataSource/LaborInfoCrawler';
 import { DataService } from '../services/data/dataService';
@@ -55,9 +43,9 @@ export const LaborInfoCrawlerComponent: React.FC = () => {
   // 运行与任务状态
   const [currentTask, setCurrentTask] = useState<LaborInfoCrawlTask | null>(null);
   const [historyTasks, setHistoryTasks] = useState<LaborInfoCrawlTask[]>([]);
-  const [activeLogTaskId, setActiveLogTaskId] = useState<string | null>(null);
+  const [_activeLogTaskId, setActiveLogTaskId] = useState<string | null>(null);
   const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
-  const [selectedPresetMax, setSelectedPresetMax] = useState<number>(100);
+  const [_selectedPresetMax, setSelectedPresetMax] = useState<number>(100);
   const [pipelineHealth, setPipelineHealth] = useState<DataPipelineHealthStats | null>(null);
   const pipelineHealthView = pipelineHealth ? createPipelineHealthPresentation(pipelineHealth) : null;
 
@@ -108,8 +96,8 @@ export const LaborInfoCrawlerComponent: React.FC = () => {
       setCurrentTask(task);
       setActiveLogTaskId(task.id);
       loadHistoryTasks();
-    } catch (err: any) {
-      alert(t('dataManagement.crawlerUi.startFailed', { message: err.message }));
+    } catch (err: unknown) {
+      alert(t('dataManagement.crawlerUi.startFailed', { message: err instanceof Error ? err.message : String(err) }));
     }
   };
 
@@ -130,8 +118,8 @@ export const LaborInfoCrawlerComponent: React.FC = () => {
       setCurrentTask(task);
       setActiveLogTaskId(task.id);
       loadHistoryTasks();
-    } catch (err: any) {
-      alert(t('dataManagement.crawlerUi.resumeFailed', { message: err.message }));
+    } catch (err: unknown) {
+      alert(t('dataManagement.crawlerUi.resumeFailed', { message: err instanceof Error ? err.message : String(err) }));
     }
   };
 

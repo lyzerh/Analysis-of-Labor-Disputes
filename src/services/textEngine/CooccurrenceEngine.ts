@@ -77,7 +77,6 @@ export class CooccurrenceEngine {
       }
     }
 
-    const totalDocs = cases.length;
     const results: CooccurrenceCell[] = [];
 
     for (const [_, data] of Object.entries(pairCounts)) {

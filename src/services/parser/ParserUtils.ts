@@ -16,10 +16,10 @@ export class ParserUtils {
    */
   public static extractCaseNumber(text: string): string | null {
     const patterns = [
-      /深[男女]?\s*[\(（\[]?\s*([0-9]{4})\s*[\)）\]]?\s*劳人仲[案裁字]?\s*[\(（\[]?\s*([0-9]{4})?\s*[\)）\]]?\s*[第号\d\s\-]+/i,
-      /深[\u4e00-\u9fa5]{0,6}劳人仲[案裁字][\(（\[]?\s*(\d{4})\s*[\)）\]]?\s*[\d号\-]+/i,
-      /深劳人仲[\u4e00-\u9fa5]{0,4}[（(\[]\s*(\d{4})\s*[)）\]]\s*\d+\s*号/i,
-      /[（(\[]\s*(20\d\d)\s*[)）\]]\s*深\s*[\u4e00-\u9fa5]{0,6}\s*民\s*[初终再申字]?\s*\d+\s*号/i,
+      /深[男女]?\s*[(（[]?\s*([0-9]{4})\s*[)）\]]?\s*劳人仲[案裁字]?\s*[(（[]?\s*([0-9]{4})?\s*[)）\]]?\s*[第号\d\s-]+/i,
+      /深[\u4e00-\u9fa5]{0,6}劳人仲[案裁字][(（[]?\s*(\d{4})\s*[)）\]]?\s*[\d号-]+/i,
+      /深劳人仲[\u4e00-\u9fa5]{0,4}[（([]\s*(\d{4})\s*[)）\]]\s*\d+\s*号/i,
+      /[（([]\s*(20\d\d)\s*[)）\]]\s*深\s*[\u4e00-\u9fa5]{0,6}\s*民\s*[初终再申字]?\s*\d+\s*号/i,
     ];
 
     for (const pattern of patterns) {
@@ -50,7 +50,7 @@ export class ParserUtils {
       }
     }
 
-    const standardDateMatch = text.match(/(20[12]\d)[年\-\/\.](0?[1-9]|1[0-2])[月\-\/\.](0?[1-9]|[12]\d|3[01])日?/);
+    const standardDateMatch = text.match(/(20[12]\d)[年/.-](0?[1-9]|1[0-2])[月/.-](0?[1-9]|[12]\d|3[01])日?/);
     if (standardDateMatch) {
       const y = parseInt(standardDateMatch[1], 10);
       const m = parseInt(standardDateMatch[2], 10);
@@ -60,7 +60,7 @@ export class ParserUtils {
     }
 
     // 从案号中提取年份兜底
-    const yearInCase = text.match(/[（(\[]\s*(20\d\d)\s*[)）\]]/);
+    const yearInCase = text.match(/[（([]\s*(20\d\d)\s*[)）\]]/);
     if (yearInCase) {
       const y = parseInt(yearInCase[1], 10);
       return { dateStr: `${y}-01-01`, year: y };
@@ -145,13 +145,13 @@ export class ParserUtils {
     // 申请人提取
     const appMatch = text.match(/申请人[：:\s]+([^，,。\n\r]+)/);
     if (appMatch) {
-      applicant = appMatch[1].trim().replace(/[（\(].*?[）\)]/g, '').trim();
+      applicant = appMatch[1].trim().replace(/[（(].*?[）)]/g, '').trim();
     }
 
     // 被申请人提取
     const respMatch = text.match(/被申请人[：:\s]+([^，,。\n\r]+)/);
     if (respMatch) {
-      respondent = respMatch[1].trim().replace(/[（\(].*?[）\)]/g, '').trim();
+      respondent = respMatch[1].trim().replace(/[（(].*?[）)]/g, '').trim();
     }
 
     if (applicant.includes('公司') || applicant.includes('厂') || applicant.includes('企业')) {

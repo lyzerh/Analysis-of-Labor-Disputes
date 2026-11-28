@@ -14,7 +14,7 @@ export class ShenzhenArbitrationDatabase extends Dexie {
   samplingRuns!: Table<SamplingRun, string>;
   analysisRuns!: Table<AnalysisRun, string>;
   documentTranslations!: Table<DocumentTranslation, string>;
-  settings!: Table<{ key: string; value: any }, string>;
+  settings!: Table<{ key: string; value: unknown }, string>;
 
   constructor() {
     super('ShenzhenArbitrationDB');

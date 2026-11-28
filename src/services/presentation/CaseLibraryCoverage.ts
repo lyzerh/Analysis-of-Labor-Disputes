@@ -15,7 +15,7 @@ export interface CaseLibraryCoverage {
 export function createCaseLibraryCoverage(records: AnalysisCaseRecord[]): CaseLibraryCoverage {
   const years = records
     .map((record) => record.year)
-    .filter((year): year is number => Number.isInteger(year) && year > 0)
+    .filter((year): year is number => typeof year === 'number' && Number.isInteger(year) && year > 0)
     .sort((left, right) => left - right);
   const distinctYears = [...new Set(years)];
   const yearLabel = distinctYears.length === 0

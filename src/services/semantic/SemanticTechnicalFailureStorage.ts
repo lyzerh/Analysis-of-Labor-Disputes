@@ -1,4 +1,9 @@
 import type { SemanticResolverErrorCode } from './types';
+import {
+  readVersionedJson,
+  resolveBrowserLocalStorage,
+  writeVersionedJson,
+} from '../../utils/versionedLocalStorage';
 
 export type SemanticTechnicalFailureStage = 'runtime' | 'provider' | 'response' | 'validation';
 
@@ -14,14 +19,6 @@ export interface SemanticTechnicalFailure {
 }
 
 export const semanticTechnicalFailureStorageKey = 'labor-analysis-semantic-technical-failures-v1';
-
-const defaultStorage = (): Storage | undefined => {
-  try {
-    return typeof globalThis !== 'undefined' ? globalThis.localStorage : undefined;
-  } catch {
-    return undefined;
-  }
-};
 
 const redact = (value: string): string => value
   .replace(/Bearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
@@ -56,29 +53,27 @@ export const failureStageForCode = (code: string): SemanticTechnicalFailureStage
 };
 
 export function readSemanticTechnicalFailures(
-  storage: Storage | undefined = defaultStorage(),
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
 ): SemanticTechnicalFailure[] {
-  if (!storage) return [];
-  try {
-    const value: unknown = JSON.parse(storage.getItem(semanticTechnicalFailureStorageKey) || '[]');
-    return Array.isArray(value)
+  return readVersionedJson(
+    semanticTechnicalFailureStorageKey,
+    (value) => (Array.isArray(value)
       ? value.map(sanitizeFailure).filter((item): item is SemanticTechnicalFailure => item !== null)
-      : [];
-  } catch {
-    return [];
-  }
+      : []),
+    () => [],
+    storage,
+  );
 }
 
 export function writeSemanticTechnicalFailures(
   failures: SemanticTechnicalFailure[],
-  storage: Storage | undefined = defaultStorage(),
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
 ): void {
-  if (!storage) return;
-  try {
-    storage.setItem(semanticTechnicalFailureStorageKey, JSON.stringify(failures.map(sanitizeFailure).filter((item): item is SemanticTechnicalFailure => item !== null)));
-  } catch {
-    // Failure diagnostics must never break the semantic workflow.
-  }
+  writeVersionedJson(
+    semanticTechnicalFailureStorageKey,
+    failures.map(sanitizeFailure).filter((item): item is SemanticTechnicalFailure => item !== null),
+    storage,
+  );
 }
 
 export function appendSemanticTechnicalFailure(

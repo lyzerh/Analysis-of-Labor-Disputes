@@ -29,7 +29,7 @@ export class ParserEvaluator {
     const consistency = this.checkConsistency(parsedResult, text);
 
     // 3. 评定等级
-    let grade: 'excellent' | 'good' | 'fair' | 'poor' = 'poor';
+    let grade: 'excellent' | 'good' | 'fair' | 'poor';
     if (completenessScore >= 85 && consistency.conflictCount === 0) {
       grade = 'excellent';
     } else if (completenessScore >= 70 && consistency.conflictCount === 0) {
@@ -291,9 +291,7 @@ export class ParserEvaluator {
     const totalClaims = claims.length;
 
     const supportedCount = claims.filter((c) => c.supportStatus === 'supported').length;
-    const partialCount = claims.filter((c) => c.supportStatus === 'partially_supported').length;
     const notSupportedCount = claims.filter((c) => c.supportStatus === 'not_supported').length;
-    const unclearCount = claims.filter((c) => c.supportStatus === 'unclear' || !c.supportStatus).length;
 
     // ----------------------------------------------------
     // 规则 1: 冲突检查 (conflict)

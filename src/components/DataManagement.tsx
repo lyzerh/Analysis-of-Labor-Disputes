@@ -4,7 +4,6 @@ import {
   HardDrive,
   Download,
   Upload,
-  Trash2,
   FileSpreadsheet,
   FileCode,
   ShieldAlert,
@@ -15,7 +14,6 @@ import {
   CloudDownload,
   UploadCloud,
   ShieldCheck,
-  BarChart3
 } from 'lucide-react';
 import { DataService } from '../services/data/dataService';
 import { db } from '../db';
@@ -132,7 +130,6 @@ const BackupRestorePanel: React.FC<{ onDataChanged?: () => void }> = ({ onDataCh
   const { t } = useTranslation();
   const [exporting, setExporting] = useState(false);
   const [restoring, setRestoring] = useState(false);
-  const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const handleExportCsv = async () => {
@@ -148,8 +145,8 @@ const BackupRestorePanel: React.FC<{ onDataChanged?: () => void }> = ({ onDataCh
       a.click();
       URL.revokeObjectURL(url);
       setMessage({ type: 'success', text: t('dataManagement.exportSuccess', { count: allCases.length }) });
-    } catch (err: any) {
-      setMessage({ type: 'error', text: `${t('dataManagement.exportFailed')}: ${err.message}` });
+    } catch (err: unknown) {
+      setMessage({ type: 'error', text: `${t('dataManagement.exportFailed')}: ${err instanceof Error ? err.message : String(err)}` });
     } finally {
       setExporting(false);
     }
@@ -169,8 +166,8 @@ const BackupRestorePanel: React.FC<{ onDataChanged?: () => void }> = ({ onDataCh
       a.click();
       URL.revokeObjectURL(url);
       setMessage({ type: 'success', text: t('dataManagement.exportSuccess', { count: allCases.length }) });
-    } catch (err: any) {
-      setMessage({ type: 'error', text: `${t('dataManagement.exportFailed')}: ${err.message}` });
+    } catch (err: unknown) {
+      setMessage({ type: 'error', text: `${t('dataManagement.exportFailed')}: ${err instanceof Error ? err.message : String(err)}` });
     } finally {
       setExporting(false);
     }
@@ -188,8 +185,8 @@ const BackupRestorePanel: React.FC<{ onDataChanged?: () => void }> = ({ onDataCh
       a.click();
       URL.revokeObjectURL(url);
       setMessage({ type: 'success', text: t('dataManagement.backupSuccess') });
-    } catch (err: any) {
-      setMessage({ type: 'error', text: `${t('dataManagement.exportFailed')}: ${err.message}` });
+    } catch (err: unknown) {
+      setMessage({ type: 'error', text: `${t('dataManagement.exportFailed')}: ${err instanceof Error ? err.message : String(err)}` });
     } finally {
       setExporting(false);
     }
@@ -207,21 +204,10 @@ const BackupRestorePanel: React.FC<{ onDataChanged?: () => void }> = ({ onDataCh
         text: t('dataManagement.restoreSuccess', { cases: result.importedCount }),
       });
       onDataChanged?.();
-    } catch (err: any) {
-      setMessage({ type: 'error', text: `${t('dataManagement.exportFailed')}: ${err.message}` });
+    } catch (err: unknown) {
+      setMessage({ type: 'error', text: `${t('dataManagement.exportFailed')}: ${err instanceof Error ? err.message : String(err)}` });
     } finally {
       setRestoring(false);
-    }
-  };
-
-  const handleClearAll = async () => {
-    try {
-      await DataService.clearAllDatabase();
-      setShowClearConfirm(false);
-      setMessage({ type: 'success', text: t('dataManagement.clearSuccess') });
-      onDataChanged?.();
-    } catch (err: any) {
-      setMessage({ type: 'error', text: t('dataManagement.closure.clearFailed', { message: err.message }) });
     }
   };
 

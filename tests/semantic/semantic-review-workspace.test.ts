@@ -44,7 +44,7 @@ describe('Semantic human review workspace contract', () => {
     expect(workspaceSource).not.toContain('对应裁判项');
     expect(workspaceSource).not.toContain('暂无裁判项');
     expect(workspaceSource).toContain("t('review.judgmentUnavailable')");
-    expect(workspaceSource).toContain('setClaimJudgmentItems(claim.id');
+    expect(workspaceSource).toMatch(/setClaimJudgmentItems\(\s*claim\.id/);
     expect(workspaceSource).toContain('judgmentItemId');
     expect(workspaceSource).toContain('save-human-outcome');
   });

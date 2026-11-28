@@ -3,18 +3,14 @@ import { useTranslation } from 'react-i18next';
 import { sanitizeHttpUrl } from '../utils/urlSafety';
 import {
   FileText,
-  Clock,
   ExternalLink,
-  Layers,
   Search,
   RefreshCw,
-  Hash,
   Eye,
   X,
   Code2,
   Building,
   Calendar,
-  AlertCircle,
   Filter,
 } from 'lucide-react';
 import { RawDocument } from '../types';

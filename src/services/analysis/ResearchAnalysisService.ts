@@ -317,7 +317,7 @@ export class ResearchAnalysisService {
       };
     } catch (error) {
       if (currentRun.status === 'running') {
-        currentRun = await this.analysisRuns.markAnalysisRunFailed(currentRun.id, {
+        await this.analysisRuns.markAnalysisRunFailed(currentRun.id, {
           code: 'ANALYTICS_EXECUTION_FAILED',
           message: error instanceof Error ? error.message : 'Analytics execution failed',
         });

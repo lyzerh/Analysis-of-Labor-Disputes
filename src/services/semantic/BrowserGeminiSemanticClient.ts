@@ -19,9 +19,18 @@ const providerError = (message: string, status?: number): Error & { status?: num
   return error;
 };
 
-const responseText = (payload: any): string => payload?.candidates
-  ?.flatMap((candidate: any) => candidate?.content?.parts || [])
-  ?.map((part: any) => part?.text || '')
+interface GeminiResponsePayload {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{ text?: string }>;
+    };
+  }>;
+  error?: { message?: string };
+}
+
+const responseText = (payload: GeminiResponsePayload): string => payload?.candidates
+  ?.flatMap((candidate) => candidate?.content?.parts || [])
+  ?.map((part) => part?.text || '')
   ?.join('') || '';
 
 const requestBody = (request: GeminiResultGenerateRequest): Record<string, unknown> => ({

@@ -2,6 +2,12 @@ import type { SemanticResolutionResult } from './SemanticResult';
 import type { SemanticLocalAuditResult } from './SemanticResultAudit';
 import type { SemanticReviewAuditContext } from './SemanticReviewQueue';
 import { parseSemanticResolutionResult } from './SemanticResultSchema';
+import {
+  readVersionedJson,
+  removeVersionedStorageKey,
+  resolveBrowserLocalStorage,
+  writeVersionedJson,
+} from '../../utils/versionedLocalStorage';
 
 export const SEMANTIC_ACCEPTED_STORAGE_KEY = 'labor-analysis-semantic-accepted-v1';
 
@@ -15,10 +21,6 @@ export interface AcceptedSemanticEntry {
   promptVersion: string;
   acceptedAt: string;
 }
-
-const defaultStorage = (): Storage | undefined => (
-  typeof window !== 'undefined' && window.localStorage ? window.localStorage : undefined
-);
 
 const isAuditContext = (value: unknown): value is SemanticReviewAuditContext => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -44,44 +46,39 @@ const isAcceptedSemanticEntry = (value: unknown): value is AcceptedSemanticEntry
   }
 };
 
-export function readAcceptedSemanticEntries(storage: Storage | undefined = defaultStorage()): AcceptedSemanticEntry[] {
-  if (!storage) return [];
-  try {
-    const raw = storage.getItem(SEMANTIC_ACCEPTED_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isAcceptedSemanticEntry);
-  } catch {
-    return [];
-  }
+export function readAcceptedSemanticEntries(
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
+): AcceptedSemanticEntry[] {
+  return readVersionedJson(
+    SEMANTIC_ACCEPTED_STORAGE_KEY,
+    (parsed) => (Array.isArray(parsed) ? parsed.filter(isAcceptedSemanticEntry) : []),
+    () => [],
+    storage,
+  );
 }
 
 export function readAcceptedSemanticEntry(
   caseId: string,
-  storage: Storage | undefined = defaultStorage(),
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
 ): AcceptedSemanticEntry | undefined {
   return readAcceptedSemanticEntries(storage).find((entry) => entry.caseId === caseId);
 }
 
 export function writeAcceptedSemanticEntries(
   entries: readonly AcceptedSemanticEntry[],
-  storage: Storage | undefined = defaultStorage(),
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
 ): boolean {
-  if (!storage) return false;
   const valid = entries.filter(isAcceptedSemanticEntry);
-  try {
-    storage.setItem(SEMANTIC_ACCEPTED_STORAGE_KEY, JSON.stringify(valid));
-    return true;
-  } catch (error) {
-    console.warn('[SemanticAcceptedStorage] Failed to persist accepted semantic entries:', error);
-    return false;
-  }
+  return writeVersionedJson(SEMANTIC_ACCEPTED_STORAGE_KEY, valid, storage, {
+    onError: (error) => {
+      console.warn('[SemanticAcceptedStorage] Failed to persist accepted semantic entries:', error);
+    },
+  });
 }
 
 export function saveAcceptedSemanticEntry(
   entry: AcceptedSemanticEntry,
-  storage: Storage | undefined = defaultStorage(),
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
 ): boolean {
   if (!isAcceptedSemanticEntry(entry)) return false;
   const existing = readAcceptedSemanticEntries(storage).filter((item) => item.caseId !== entry.caseId);
@@ -90,17 +87,14 @@ export function saveAcceptedSemanticEntry(
 
 export function removeAcceptedSemanticEntry(
   caseId: string,
-  storage: Storage | undefined = defaultStorage(),
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
 ): boolean {
   const existing = readAcceptedSemanticEntries(storage);
   return writeAcceptedSemanticEntries(existing.filter((item) => item.caseId !== caseId), storage);
 }
 
-export function clearAcceptedSemanticEntries(storage: Storage | undefined = defaultStorage()): void {
-  if (!storage) return;
-  try {
-    storage.removeItem(SEMANTIC_ACCEPTED_STORAGE_KEY);
-  } catch {
-    // ignore storage removal errors
-  }
+export function clearAcceptedSemanticEntries(
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
+): void {
+  removeVersionedStorageKey(SEMANTIC_ACCEPTED_STORAGE_KEY, storage);
 }

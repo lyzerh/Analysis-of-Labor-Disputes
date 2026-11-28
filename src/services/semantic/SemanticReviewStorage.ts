@@ -1,6 +1,11 @@
 import type { SemanticReviewItem } from './SemanticReviewQueue';
 import { SEMANTIC_AUDIT_REASON_CODES } from './SemanticResultAudit';
 import { parseSemanticResolutionResult } from './SemanticResultSchema';
+import {
+  readVersionedJson,
+  resolveBrowserLocalStorage,
+  writeVersionedJson,
+} from '../../utils/versionedLocalStorage';
 
 export const semanticReviewStorageKey = 'labor-analysis-semantic-review-items-v1';
 
@@ -36,41 +41,27 @@ function isPersistedSemanticReviewItem(value: unknown): value is SemanticReviewI
   return item.context === undefined || typeof item.context === 'string';
 }
 
-function defaultStorage(): Storage | undefined {
-  try {
-    return typeof globalThis !== 'undefined' ? globalThis.localStorage : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export function readSemanticReviewItems(
-  storage: Storage | undefined = defaultStorage(),
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
 ): SemanticReviewItem[] {
-  if (!storage) return [];
-  try {
-    const parsed: unknown = JSON.parse(storage.getItem(semanticReviewStorageKey) || '[]');
-    return Array.isArray(parsed) ? parsed.filter(isPersistedSemanticReviewItem) : [];
-  } catch {
-    return [];
-  }
+  return readVersionedJson(
+    semanticReviewStorageKey,
+    (parsed) => (Array.isArray(parsed) ? parsed.filter(isPersistedSemanticReviewItem) : []),
+    () => [],
+    storage,
+  );
 }
 
 export function writeSemanticReviewItems(
   items: SemanticReviewItem[],
-  storage: Storage | undefined = defaultStorage(),
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
 ): void {
-  if (!storage) return;
-  try {
-    storage.setItem(semanticReviewStorageKey, JSON.stringify(items.filter(isPersistedSemanticReviewItem)));
-  } catch {
-    // Review persistence is best effort and must not break case analysis.
-  }
+  writeVersionedJson(semanticReviewStorageKey, items.filter(isPersistedSemanticReviewItem), storage);
 }
 
 export function saveSemanticReviewItem(
   item: SemanticReviewItem,
-  storage: Storage | undefined = defaultStorage(),
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
 ): void {
   const existing = readSemanticReviewItems(storage);
   writeSemanticReviewItems([
@@ -81,7 +72,7 @@ export function saveSemanticReviewItem(
 
 export function getSemanticReviewItem(
   itemId: string,
-  storage: Storage | undefined = defaultStorage(),
+  storage: Storage | undefined = resolveBrowserLocalStorage(),
 ): SemanticReviewItem | undefined {
   return readSemanticReviewItems(storage).find((item) => item.id === itemId);
 }

@@ -174,13 +174,13 @@ export class MHTParser {
         charsetName: usedCharset,
         tags,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('MHTParser error details:', error);
       return {
         success: false,
         cleanedText: '',
         tags: [],
-        error: error?.message || '文件解析失败，请尝试上传HTML或TXT版本。',
+        error: (error instanceof Error ? error.message : '') || '文件解析失败，请尝试上传HTML或TXT版本。',
       };
     }
   }
@@ -252,7 +252,6 @@ export class MHTParser {
   private static splitMimeParts(rawBytes: Uint8Array, boundary: string): MIMEPart[] {
     const parts: MIMEPart[] = [];
     const boundaryBytes = new TextEncoder().encode('--' + boundary);
-    const endBoundaryBytes = new TextEncoder().encode('--' + boundary + '--');
 
     // 寻找 boundary 的位置索引
     const indices: number[] = [];
@@ -649,7 +648,7 @@ export class MHTParser {
         });
 
         // 4. 提取纯文本
-        let text = doc.body ? (doc.body.innerText || doc.body.textContent || '') : '';
+        const text = doc.body ? (doc.body.innerText || doc.body.textContent || '') : '';
 
         return MHTParser.formatAndSanitizePlainText(text);
       } catch (domErr) {
@@ -665,7 +664,7 @@ export class MHTParser {
    * 正则表达式降级清理 HTML
    */
   private static cleanHtmlWithRegex(html: string): string {
-    let text = html
+    const text = html
       // 移除 script 与 style
       .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
       .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
@@ -699,6 +698,7 @@ export class MHTParser {
       .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
 
     // 2. 移除不可见控制字符 (保留 \n 与 \r)
+    // eslint-disable-next-line no-control-regex
     text = text.replace(/[\x00-\x09\x0B\x0C\x0E-\x1F\x7F]/g, '');
 
     // 3. 去除网页中常见的无用提示行（如二维码、打印本页、关闭窗口等）

@@ -18,7 +18,7 @@ export class HTMLImportAdapter {
   public static async importSingleFile(file: File): Promise<HTMLInspectionReport> {
     const ext = file.name.split('.').pop()?.toLowerCase() || '';
 
-    let htmlContent = '';
+    let htmlContent: string;
     let extractedText = '';
     let docTitle = file.name.replace(/\.[^/.]+$/, '');
     let sourceUrl: string | undefined;
@@ -120,7 +120,7 @@ export class HTMLImportAdapter {
       };
 
       return report;
-    } catch (err: any) {
+    } catch (err: unknown) {
       return {
         fileName: file.name,
         fileSize: file.size,
@@ -140,7 +140,7 @@ export class HTMLImportAdapter {
         unrecognizedFields: ['全文字段提取失败'],
         isDuplicate: false,
         parseStatus: 'failed',
-        error: err?.message || '未知解析异常',
+        error: (err instanceof Error ? err.message : '') || '未知解析异常',
       };
     }
   }

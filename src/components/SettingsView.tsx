@@ -3,12 +3,10 @@ import { useTranslation } from 'react-i18next';
 import {
   HardDrive,
   Cpu,
-  Shield,
   Layers,
   Sparkles,
   WifiOff,
   CheckCircle,
-  Info,
   BookOpen,
   Trash2,
   Loader2,
@@ -41,10 +39,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigateToGuide })
   const [connectionStatus, setConnectionStatus] = useState<LlmConnectionStatus>('unknown');
   const provider = getConfiguredLlmProvider();
 
-  useEffect(() => {
-    loadStorageStats();
-  }, []);
-
   const loadStorageStats = async () => {
     const [c, r, t] = await Promise.all([
       db.arbitrationCases.count(),
@@ -70,6 +64,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigateToGuide })
       } catch (_) {}
     }
   };
+
+  useEffect(() => {
+    loadStorageStats();
+  }, []);
 
   const connectionStatusLabels: Record<LlmConnectionStatus, string> = {
     unknown: t('settings.notTested'),
